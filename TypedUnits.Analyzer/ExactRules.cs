@@ -1,0 +1,133 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace TypedUnits.Analyzer;
+
+/// <summary>
+/// A declaration doesn't give an exact unit to a floating type. It is reported where the two first meet: an override
+/// or implementation of a member that is floating itself is left to that one.
+/// </summary>
+internal sealed class ExactRules(UnitSymbols symbols, DeclaredUnits declared)
+{
+    public static void Register(CompilationStartAnalysisContext start, UnitSymbols symbols, DeclaredUnits declared)
+    {
+        var rules = new ExactRules(symbols, declared);
+        start.RegisterSymbolAction(rules.Field, SymbolKind.Field);
+        start.RegisterSymbolAction(rules.Property, SymbolKind.Property);
+        start.RegisterSymbolAction(rules.Method, SymbolKind.Method);
+        start.RegisterSymbolAction(rules.Type, SymbolKind.NamedType);
+    }
+
+    /// <summary>The parameters and the return value of a method, also of a local function or a lambda.</summary>
+    public IEnumerable<Diagnostic> Signature(IMethodSymbol method, ISymbol named) =>
+        method.Parameters.SelectMany(Parameter)
+            .Concat(Check(
+                declared.OfReturn(method),
+                method.ReturnType,
+                Originals(method).OfType<IMethodSymbol>().Select(original => original.ReturnType),
+                named,
+                "return value of '" + named.Name + "'"));
+
+    private IEnumerable<Diagnostic> Parameter(IParameterSymbol parameter) => Check(
+        declared.Of(parameter),
+        parameter.Type,
+        Originals(parameter.ContainingSymbol).Select(original => original switch
+        {
+            IMethodSymbol method => method.Parameters[parameter.Ordinal].Type,
+            IPropertySymbol property => property.Parameters[parameter.Ordinal].Type,
+            _ => null,
+        }),
+        parameter,
+        "parameter '" + parameter.Name + "'");
+
+    private void Field(SymbolAnalysisContext context)
+    {
+        var field = (IFieldSymbol)context.Symbol;
+        if (!field.IsImplicitlyDeclared)
+        {
+            Report(context, Check(declared.Of(field), field.Type, [], field, "field '" + Qualified(field) + "'"));
+        }
+    }
+
+    private void Property(SymbolAnalysisContext context)
+    {
+        var property = (IPropertySymbol)context.Symbol;
+        Report(context, property.Parameters.SelectMany(Parameter));
+
+        // The property of a record's positional parameter is reported on the parameter.
+        if (!property.DeclaringSyntaxReferences.Any(declaration => declaration.GetSyntax(context.CancellationToken) is ParameterSyntax))
+        {
+            Report(context, Check(
+                declared.Of(property),
+                property.Type,
+                Originals(property).OfType<IPropertySymbol>().Select(original => original.Type),
+                property,
+                "property '" + Qualified(property) + "'"));
+        }
+    }
+
+    private void Method(SymbolAnalysisContext context)
+    {
+        // An accessor is checked as its property.
+        var method = (IMethodSymbol)context.Symbol;
+        if (method.AssociatedSymbol is null && !method.IsImplicitlyDeclared)
+        {
+            Report(context, Signature(method, method));
+        }
+    }
+
+    /// <summary>A delegate's signature, or the receiver that an extension block declares for its members.</summary>
+    private void Type(SymbolAnalysisContext context)
+    {
+        var type = (INamedTypeSymbol)context.Symbol;
+        if (type.ExtensionParameter is { } receiver)
+        {
+            Report(context, Parameter(receiver));
+        }
+
+        if (type.DelegateInvokeMethod is { } invoke)
+        {
+            Report(context, Signature(invoke, type));
+        }
+    }
+
+    /// <summary>The members of this assembly that a member overrides or implements.</summary>
+    private static IEnumerable<ISymbol> Originals(ISymbol member)
+    {
+        var overridden = DeclarationBases.Overridden(member);
+        var implemented = DeclarationBases.Implemented(member);
+        return (overridden is null ? implemented : implemented.Prepend(overridden))
+            .Where(original => SymbolEqualityComparer.Default.Equals(original.ContainingAssembly, member.ContainingAssembly))
+
+            // As it is written: a member of a generic type says T, which isn't a floating type yet.
+            .Select(original => original.OriginalDefinition);
+    }
+
+    private IEnumerable<Diagnostic> Check(
+        UnitValue? unit,
+        ITypeSymbol type,
+        IEnumerable<ITypeSymbol?> originals,
+        ISymbol at,
+        string description)
+    {
+        if (unit is { IsKnown: true } && symbols.ExactIn(unit) is { } exact && Numbers.Floating(type) is { } floating
+            && !originals.Any(original => original is not null && Numbers.Floating(original) is not null))
+        {
+            yield return UnitChecks.Inexact(at.Locations[0], description, unit, floating, exact);
+        }
+    }
+
+    private static void Report(SymbolAnalysisContext context, IEnumerable<Diagnostic> diagnostics)
+    {
+        foreach (var diagnostic in diagnostics)
+        {
+            context.ReportDiagnostic(diagnostic);
+        }
+    }
+
+    private static string Qualified(ISymbol member) => member.ContainingType.Name + "." + member.Name;
+}

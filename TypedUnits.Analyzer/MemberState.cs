@@ -67,6 +67,19 @@ internal sealed class MemberState(
         }
     }
 
+    /// <summary>
+    /// Reports a value of an exact unit that gets from a type into a floating one. One that was floating already was
+    /// reported where it got there.
+    /// </summary>
+    public void KeepExact(IOperation value, UnitValue unit, ITypeSymbol? from, ITypeSymbol? into, IOperation at)
+    {
+        if (into is not null && Numbers.Floating(into) is { } floating && (from is null || Numbers.Floating(from) is null)
+            && Symbols.ExactIn(unit) is { } exact)
+        {
+            Checks.Inexact(new Operand(unit, value), floating, exact, at);
+        }
+    }
+
     /// <summary>What is computed in place, as by <c>+=</c> or <c>++</c>, stays in no range.</summary>
     public void DropRange(IOperation target)
     {

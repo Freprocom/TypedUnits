@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -11,10 +12,18 @@ internal static class NumberRules
     private const int SquareDegree = 2;
     private const int CubeDegree = 3;
 
+    /// <summary>A conversion takes the number and nothing else, such as a format provider.</summary>
+    private const int ArgumentsOfAConversion = 1;
+
     /// <summary>The unit of the call's result, or null for a call these rules don't cover.</summary>
     public static UnitValue? Apply(IInvocationOperation invocation, MemberState member)
     {
         var method = invocation.TargetMethod;
+        if (IsConversion(method))
+        {
+            return Converted(invocation, member);
+        }
+
         if (IsMathType(method.ContainingType) && method.IsStatic)
         {
             var numbers = invocation.Arguments
@@ -33,6 +42,25 @@ internal static class NumberRules
         return IsEnumerable(method.ContainingType) && method.Name is "Sum" or "Average" or "Min" or "Max"
             ? Aggregate(invocation, member)
             : null;
+    }
+
+    /// <summary>A method that gives its one number back as another type, as <c>Convert.ToDouble</c> does.</summary>
+    private static bool IsConversion(IMethodSymbol method) =>
+        method.IsStatic && method.Parameters.Length == ArgumentsOfAConversion
+        && (Numbers.IsNumber(method.Parameters[0].Type) || method.Parameters[0].Type.TypeKind == TypeKind.TypeParameter)
+        && (Numbers.IsNumber(method.ReturnType) || method.ReturnType.TypeKind == TypeKind.TypeParameter)
+        && (method.Name.StartsWith("To", StringComparison.Ordinal)
+                && (method.ContainingType.SpecialType == SpecialType.System_Decimal || method.ContainingType.ToDisplayString() == "System.Convert")
+            || method.Name is "CreateChecked" or "CreateSaturating" or "CreateTruncating" && Numbers.IsNumber(method.ContainingType));
+
+    private static UnitValue Converted(IInvocationOperation invocation, MemberState member)
+    {
+        var number = invocation.Arguments[0].Value;
+        var value = member.ValueOf(number);
+        member.KeepExact(number, value, number.Type, invocation.Type, number);
+
+        // Another type may round it out of its range.
+        return value.WithoutRange();
     }
 
     /// <summary>What a method of <c>Math</c> or of a number type makes of these numbers, or null for one not covered.</summary>
@@ -79,6 +107,15 @@ internal static class NumberRules
     {
         var selector = invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Type.TypeKind == TypeKind.Delegate);
         var value = selector is null ? OfFirstParameter(invocation, member) : member.ValueOf(selector.Value);
+        if (invocation.TargetMethod.Name == "Average")
+        {
+            // An average of integers is a double.
+            var averaged = selector?.Parameter?.Type is INamedTypeSymbol { DelegateInvokeMethod.ReturnType: var picked }
+                ? picked
+                : TypeParameters.ElementOf(invocation.TargetMethod.Parameters[0].Type);
+            member.KeepExact(invocation, value, averaged, invocation.Type, invocation);
+        }
+
         return invocation.TargetMethod.Name == "Sum" ? value.WithoutRange() : value;
     }
 

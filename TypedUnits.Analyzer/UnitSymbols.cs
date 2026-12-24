@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -10,6 +11,7 @@ internal sealed class UnitSymbols
     private readonly Compilation _compilation;
     private readonly INamedTypeSymbol _unit;
     private readonly INamedTypeSymbol? _inRange;
+    private readonly INamedTypeSymbol? _exact;
     private readonly INamedTypeSymbol? _per;
     private readonly INamedTypeSymbol? _times;
     private readonly INamedTypeSymbol? _plain;
@@ -19,6 +21,7 @@ internal sealed class UnitSymbols
         _compilation = compilation;
         _unit = unit;
         _inRange = compilation.GetTypeByMetadataName("TypedUnits.InRangeAttribute");
+        _exact = compilation.GetTypeByMetadataName("TypedUnits.ExactAttribute");
         _per = compilation.GetTypeByMetadataName("TypedUnits.Per`2");
         _times = compilation.GetTypeByMetadataName("TypedUnits.Times`2");
         _plain = compilation.GetTypeByMetadataName("TypedUnits.Plain");
@@ -70,6 +73,24 @@ internal sealed class UnitSymbols
         Ends(unit) is var (minimum, maximum) && !(minimum > maximum)
             ? new UnitRange(minimum, maximum, ClassOrigin(unit))
             : null;
+
+    /// <summary>A unit class that says its quantities are exact, as what says so.</summary>
+    public Origin? ExactClass(ITypeSymbol unit) =>
+        unit.OriginalDefinition.GetAttributes()
+            .Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, _exact))
+            ? ClassOrigin(unit)
+            : null;
+
+    /// <summary>
+    /// What makes a value exact: the class its unit was declared by, or a unit that its unit contains in any power.
+    /// </summary>
+    public Origin? ExactIn(UnitValue value) =>
+        value.Kind == UnitKind.Grouped
+            ? value.Parts.OrderBy(part => part.Key, StringComparer.Ordinal).Select(part => ExactIn(part.Value)).FirstOrDefault(exact => exact is not null)
+            : value.Exact ?? value.Unit.Atoms
+                .OrderBy(atom => atom.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), StringComparer.Ordinal)
+                .Select(ExactClass)
+                .FirstOrDefault(exact => exact is not null);
 
     /// <summary>A unit class as what declares something about its unit.</summary>
     private Origin ClassOrigin(ITypeSymbol unit)

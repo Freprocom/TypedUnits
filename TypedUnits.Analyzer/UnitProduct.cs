@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -18,6 +19,9 @@ internal sealed class UnitProduct
     private UnitProduct(ImmutableDictionary<ITypeSymbol, int> exponents) => _exponents = exponents;
 
     public bool IsEmpty => _exponents.IsEmpty;
+
+    /// <summary>The units it is a product of, whatever their powers.</summary>
+    public IEnumerable<ITypeSymbol> Atoms => _exponents.Keys;
 
     public static UnitProduct Atom(ITypeSymbol unit) => new(Empty._exponents.Add(unit, FirstPower));
 

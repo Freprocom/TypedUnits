@@ -147,7 +147,7 @@ internal sealed class DeclaredUnits
         }
 
         var origin = OriginOf(symbol, description);
-        return _symbols.IsPlain(unit) ? UnitValue.DeclaredPlain(origin) : UnitValue.Known(_symbols.Expand(unit), origin).WithRange(_symbols.RangeOf(unit));
+        return _symbols.IsPlain(unit) ? UnitValue.DeclaredPlain(origin) : UnitValue.Known(_symbols.Expand(unit), origin).WithRange(_symbols.RangeOf(unit)).WithExact(_symbols.ExactClass(unit));
     }
 
     private Origin OriginOf(ISymbol symbol, string description) =>

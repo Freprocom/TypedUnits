@@ -86,6 +86,8 @@ internal sealed class OperatorRules(MemberState member)
 
     public UnitValue Conversion(IConversionOperation conversion)
     {
+        member.KeepExact(
+            conversion.Operand, member.ValueOf(conversion.Operand), conversion.Operand.Type, conversion.Type, conversion.Operand);
         if (conversion.Conversion.IsUserDefined)
         {
             return Kept(conversion.OperatorMethod, conversion.Operand);

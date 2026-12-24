@@ -18,8 +18,16 @@ internal sealed class MemberAnalysis
     private readonly MemberState _member;
     private readonly OperationValues _evaluation;
 
-    public MemberAnalysis(OperationBlockAnalysisContext context, UnitSymbols symbols, DeclaredUnits declared, Relabels relabels)
+    private readonly ExactRules _exact;
+
+    public MemberAnalysis(
+        OperationBlockAnalysisContext context,
+        UnitSymbols symbols,
+        DeclaredUnits declared,
+        Relabels relabels,
+        ExactRules exact)
     {
+        _exact = exact;
         _context = context;
         _checks = new UnitChecks(context.ReportDiagnostic);
         _member = new MemberState(symbols, declared, _values, _locals, _checks, context.OwningSymbol, relabels, context.CancellationToken);
@@ -49,7 +57,29 @@ internal sealed class MemberAnalysis
 
         _checks.Reporting = true;
         Evaluate(steps);
+        CheckInnerDeclarations(steps);
         return passes + 1;
+    }
+
+    /// <summary>What local functions and lambdas declare: no symbol action sees it.</summary>
+    private void CheckInnerDeclarations(List<(IOperation Operation, bool Entering)> steps)
+    {
+        foreach (var (operation, entering) in steps)
+        {
+            var method = operation switch
+            {
+                ILocalFunctionOperation function => function.Symbol,
+                IAnonymousFunctionOperation lambda when !entering => lambda.Symbol,
+                _ => null,
+            };
+            if (method is not null)
+            {
+                foreach (var diagnostic in _exact.Signature(method, method))
+                {
+                    _context.ReportDiagnostic(diagnostic);
+                }
+            }
+        }
     }
 
     private void Evaluate(List<(IOperation Operation, bool Entering)> steps)

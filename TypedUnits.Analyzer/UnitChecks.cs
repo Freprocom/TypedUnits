@@ -253,6 +253,27 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         Declarations(value),
         unit);
 
+    /// <summary>A number of an exact unit in a floating type.</summary>
+    public static Diagnostic Inexact(Location at, string name, UnitValue value, ITypeSymbol floating, Origin exact) => Diagnostic.Create(
+        Diagnostics.InexactType,
+        at,
+        value.Origins.Append(exact).Select(origin => origin.Location).OfType<Location>().Distinct(),
+        name,
+        value.UnitName,
+        floating.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+        exact.Description,
+        exact.Place);
+
+    public void Inexact(Operand value, ITypeSymbol floating, Origin exact, IOperation at) => Report(
+        Diagnostics.InexactType,
+        at,
+        value.Value.Origins.Append(exact),
+        value.Name,
+        value.Value.UnitName,
+        floating.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+        exact.Description,
+        exact.Place);
+
     /// <summary>A member's own unit that isn't the one of a declaration it overrides or implements.</summary>
     public static Diagnostic Redeclared(Location name, UnitValue own, UnitValue inherited) => Diagnostic.Create(
         Diagnostics.DifferentUnits,

@@ -211,6 +211,13 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return receiver.Value;
         }
 
+        if (receiver.Value.Kind != UnitKind.Failed && (!receiver.Value.IsKnown || member.Symbols.ExactIn(receiver.Value) is null))
+        {
+            // The number has its exact unit only from here, so this is where it is in the floating type.
+            var number = OperationTree.WithoutConversions(invocation.Arguments[0].Value);
+            member.KeepExact(number, given.WithExact(member.Symbols.ExactClass(unit)), null, invocation.Type, invocation);
+        }
+
         // A constant that is given a unit must be in its range.
         if (receiver.Value.Kind == UnitKind.Constant && !member.Checks.Require(receiver, new Operand(given, invocation), invocation))
         {

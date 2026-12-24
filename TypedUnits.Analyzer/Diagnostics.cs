@@ -62,4 +62,12 @@ internal static class Diagnostics
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InexactType = new(
+        "TU0008",
+        "An exact quantity is in a floating type",
+        "{0} is {1} in a {2}, but {3} is exact ({4}). Use decimal or an integer.",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

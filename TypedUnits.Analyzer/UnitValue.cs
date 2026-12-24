@@ -55,9 +55,15 @@ internal sealed class UnitValue
     /// <summary>The values the number can have, where its unit's range is still known to hold.</summary>
     public UnitRange? Range { get; private set; }
 
+    /// <summary>The exact unit class it was declared by, if it was declared by one.</summary>
+    public Origin? Exact { get; private set; }
+
     /// <summary>The same value with this range. Only a known value has one.</summary>
     public UnitValue WithRange(UnitRange? range) =>
-        !IsKnown || ReferenceEquals(range, Range) ? this : new UnitValue(Kind, Unit, Origins) { Range = range };
+        !IsKnown || ReferenceEquals(range, Range) ? this : new UnitValue(Kind, Unit, Origins) { Range = range, Exact = Exact };
+
+    public UnitValue WithExact(Origin? exact) =>
+        !IsKnown || exact is null ? this : new UnitValue(Kind, Unit, Origins) { Range = Range, Exact = exact };
 
     /// <summary>What is left after arithmetic: the unit, but no range, in the elements of a group too.</summary>
     public UnitValue WithoutRange() => Kind == UnitKind.Grouped

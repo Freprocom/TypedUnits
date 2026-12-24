@@ -22,7 +22,8 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             Diagnostics.UnusedReason,
             Diagnostics.UnexplainedChange,
             Diagnostics.OutsideRange,
-            Diagnostics.EmptyRange);
+            Diagnostics.EmptyRange,
+            Diagnostics.InexactType);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -38,12 +39,14 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
 
             var declared = new DeclaredUnits(symbols, start.Compilation);
             var relabels = new Relabels();
+            var exact = new ExactRules(symbols, declared);
             start.RegisterOperationBlockAction(
-                block => Interlocked.Add(ref _passes, new MemberAnalysis(block, symbols, declared, relabels).Run()));
+                block => Interlocked.Add(ref _passes, new MemberAnalysis(block, symbols, declared, relabels, exact).Run()));
             start.RegisterCompilationEndAction(relabels.ReportUnused);
             StrictRules.Register(start, symbols, declared);
             RedeclarationRules.Register(start, declared);
             UnitClassRules.Register(start, symbols);
+            ExactRules.Register(start, symbols, declared);
         });
     }
 }

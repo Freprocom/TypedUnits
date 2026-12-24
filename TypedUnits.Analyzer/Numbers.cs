@@ -28,6 +28,59 @@ internal static class Numbers
     public static bool Holds(ITypeSymbol type) =>
         Any(type, part => part.TypeKind != TypeKind.TypeParameter && IsNumber(part), part => part.TypeKind != TypeKind.Delegate);
 
+    public static bool IsFloating(ITypeSymbol type) =>
+        type.SpecialType is SpecialType.System_Single or SpecialType.System_Double
+        || (type.Name == "Half" && type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+        || (type.Name == "NFloat" && type.ContainingNamespace.ToDisplayString() == "System.Runtime.InteropServices");
+
+    /// <summary>
+    /// The floating type that a unit on this type would speak of, if there is one: the type itself, an element of an
+    /// array or tuple, the last type argument that can hold numbers, or what a collection lists.
+    /// </summary>
+    public static ITypeSymbol? Floating(ITypeSymbol type)
+    {
+        var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<ITypeSymbol>();
+        pending.Push(type);
+        while (pending.Count > 0)
+        {
+            var part = pending.Pop();
+            if (IsFloating(part))
+            {
+                return part;
+            }
+
+            if (!seen.Add(part))
+            {
+                continue;
+            }
+
+            foreach (var inner in Described(part))
+            {
+                pending.Push(inner);
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<ITypeSymbol> Described(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { IsTupleType: true } tuple)
+        {
+            return tuple.TupleElements.Select(element => element.Type);
+        }
+
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate })
+        {
+            return [];
+        }
+
+        var last = type is INamedTypeSymbol named ? named.TypeArguments.LastOrDefault(CanHold) : null;
+        var described = last ?? TypeParameters.ElementOf(type);
+        return described is null ? [] : [described];
+    }
+
     private static bool Any(ITypeSymbol type, Func<ITypeSymbol, bool> wanted, Func<ITypeSymbol, bool> entered)
     {
         var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);

@@ -56,6 +56,7 @@ internal sealed class WriteRules(MemberState member)
             case BinaryOperatorKind.Add:
             case BinaryOperatorKind.Subtract:
             case BinaryOperatorKind.Remainder:
+                member.KeepExact(assignment.Value, value.Value, assignment.Value.Type, assignment.Target.Type, assignment.Value);
                 Offer(assignment.Target, value.Value.WithoutRange());
                 return member.Checks.Unify([target, value], assignment.Value);
             case BinaryOperatorKind.Multiply:
@@ -186,6 +187,13 @@ internal sealed class WriteRules(MemberState member)
         var elements = member.ValueOf(collection);
         if (loop.LoopControlVariable is IVariableDeclaratorOperation declarator)
         {
+            // foreach converts each element to the type the variable is declared with.
+            var listed = collection.Type is { } list ? TypeParameters.ElementOf(list) : null;
+            if (listed is not null)
+            {
+                member.KeepExact(collection, elements, listed, declarator.Symbol.Type, declarator);
+            }
+
             member.Locals.Offer(declarator.Symbol, elements);
         }
         else
