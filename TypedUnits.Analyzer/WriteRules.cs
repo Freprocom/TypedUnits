@@ -84,6 +84,7 @@ internal sealed class WriteRules(MemberState member)
             var source = OperationTree.WithoutConversions(value.Operation);
             var parts = source is ITupleOperation tuple
                 ? tuple.Elements.Select(element => (member.OperandOf(element), element.Type)).ToArray()
+                : value.Value.Kind == UnitKind.Grouped ? PartsOfGroup(value, targets.Elements.Length)
                 : PartsOfPair(value, valueType);
             for (var i = parts.Length - 1; i >= 0; i--)
             {
@@ -91,6 +92,11 @@ internal sealed class WriteRules(MemberState member)
             }
         }
     }
+
+    private static (Operand, ITypeSymbol?)[] PartsOfGroup(Operand group, int count) =>
+        Enumerable.Range(1, count)
+            .Select(i => (new Operand(group.Value.Part("Item" + i), group.Operation), (ITypeSymbol?)null))
+            .ToArray();
 
     /// <summary>The unit of a key and value pair is that of the one its numbers are in; the other has none.</summary>
     private static (Operand, ITypeSymbol?)[] PartsOfPair(Operand pair, ITypeSymbol? type)

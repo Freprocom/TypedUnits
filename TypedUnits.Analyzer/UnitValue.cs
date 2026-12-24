@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -19,6 +20,9 @@ internal enum UnitKind
 
     /// <summary>The unit of a local isn't worked out yet.</summary>
     Pending,
+
+    /// <summary>A tuple or anonymous object with a unit in at least one element.</summary>
+    Grouped,
 }
 
 /// <summary>What is known about the unit of one expression or local.</summary>
@@ -50,6 +54,34 @@ internal sealed class UnitValue
     public ImmutableArray<Origin> Origins { get; }
 
     public bool IsKnown => Kind == UnitKind.Known;
+
+    /// <summary>Whether there is a unit to hand on: its own, or an element's.</summary>
+    public bool CarriesUnits => Kind is UnitKind.Known or UnitKind.Grouped;
+
+    /// <summary>The elements of a group by name: <c>Item1</c> and so on in a tuple.</summary>
+    public ImmutableDictionary<string, UnitValue> Parts { get; private set; } = ImmutableDictionary<string, UnitValue>.Empty;
+
+    /// <summary>The value of a tuple or anonymous object. Without a unit in any element it is like any other value.</summary>
+    public static UnitValue Group(IReadOnlyList<(string Name, UnitValue Value)> parts)
+    {
+        if (parts.Any(part => part.Value.Kind == UnitKind.Pending))
+        {
+            return Waiting(parts.Select(part => part.Value).ToArray());
+        }
+
+        if (!parts.Any(part => part.Value.CarriesUnits))
+        {
+            return parts.All(part => part.Value.Kind == UnitKind.Constant) ? Constant : Plain;
+        }
+
+        return new UnitValue(UnitKind.Grouped, UnitProduct.Empty, ImmutableArray<Origin>.Empty)
+        {
+            Parts = parts.ToImmutableDictionary(part => part.Name, part => part.Value),
+        };
+    }
+
+    /// <summary>The element of this name, or a plain number where this isn't a group.</summary>
+    public UnitValue Part(string name) => Parts.TryGetValue(name, out var part) ? part : Plain;
 
     public static UnitValue Known(UnitProduct unit, ImmutableArray<Origin> origins) =>
         unit.IsEmpty ? Plain : new UnitValue(UnitKind.Known, unit, origins);

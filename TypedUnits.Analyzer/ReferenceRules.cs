@@ -7,12 +7,19 @@ namespace TypedUnits.Analyzer;
 internal sealed class ReferenceRules(MemberState member)
 {
     public UnitValue Field(IFieldReferenceOperation reference) =>
-        member.Declared.Of(reference.Field)
+        reference.Field.CorrespondingTupleField is { } element && member.ValueOf(reference.Instance) is { Kind: UnitKind.Grouped } group
+            ? group.Part(element.Name)
+            : member.Declared.Of(reference.Field)
         ?? (reference.Field.HasConstantValue ? UnitValue.Constant : UnitValue.Plain);
 
     public UnitValue Property(IPropertyReferenceOperation reference)
     {
         var property = reference.Property;
+        if (property.ContainingType.IsAnonymousType && member.ValueOf(reference.Instance) is { Kind: UnitKind.Grouped } group)
+        {
+            return group.Part(property.Name);
+        }
+
         return member.Declared.Of(property)
             ?? (reference.Instance is not null
                 && TypeParameters.IsOfReceiver(property.OriginalDefinition.Type, property.Type, property.ContainingType)

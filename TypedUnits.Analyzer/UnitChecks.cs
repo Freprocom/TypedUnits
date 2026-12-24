@@ -49,6 +49,12 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         var reference = operands.FirstOrDefault(operand => operand.Value.IsKnown);
         if (reference.Operation is null)
         {
+            var group = operands.FirstOrDefault(operand => operand.Value.Kind == UnitKind.Grouped);
+            if (group.Operation is not null)
+            {
+                return group.Value;
+            }
+
             if (operands.Any(operand => operand.Value.Kind == UnitKind.Pending))
             {
                 return UnitValue.Waiting(operands.Select(operand => operand.Value).ToArray());
@@ -80,6 +86,18 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         if (!target.Value.IsKnown)
         {
             return true;
+        }
+
+        // The unit of a declaration describes every number of a group.
+        if (value.Value.Kind == UnitKind.Grouped)
+        {
+            var fits = true;
+            foreach (var part in value.Value.Parts.OrderBy(part => part.Key, StringComparer.Ordinal))
+            {
+                fits &= Require(new Operand(part.Value, value.Operation), target, at);
+            }
+
+            return fits;
         }
 
         if (value.Value.Kind == UnitKind.Plain)

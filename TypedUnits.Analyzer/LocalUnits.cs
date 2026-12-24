@@ -68,7 +68,7 @@ internal sealed class LocalUnits
 
         // A write that waits only for the local it writes, as in a = a + 1, says nothing new about it.
         local.Seen(SymbolEqualityComparer.Default.Equals(value.WaitsOn, symbol) ? UnitKind.Constant : value.Kind);
-        if (value.IsKnown && !local.Value.IsKnown)
+        if (value.CarriesUnits && !local.Value.CarriesUnits)
         {
             local.Value = value;
             _changed = true;
@@ -149,7 +149,7 @@ internal sealed class LocalUnits
         public void Seen(UnitKind offer)
         {
             _seen++;
-            _waiting |= offer is UnitKind.Pending or UnitKind.Known;
+            _waiting |= offer is UnitKind.Pending or UnitKind.Known or UnitKind.Grouped;
             _failed |= offer == UnitKind.Failed;
             _plain |= offer == UnitKind.Plain;
             _constant |= offer == UnitKind.Constant;

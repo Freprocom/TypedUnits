@@ -54,6 +54,13 @@ internal sealed class OperationValues
         ICoalesceOperation coalesce => _operators.Alternatives(coalesce.Value, coalesce.WhenNull),
         ISwitchExpressionOperation choice => _operators.Alternatives(choice.Arms.Select(arm => arm.Value).ToArray()),
 
+        ITupleOperation tuple => UnitValue.Group(tuple.Elements
+            .Select((element, i) => ("Item" + (i + 1), _member.ValueOf(element)))
+            .ToArray()),
+        IAnonymousObjectCreationOperation creation => UnitValue.Group(creation.Initializers
+            .OfType<ISimpleAssignmentOperation>()
+            .Select(property => (((IPropertyReferenceOperation)property.Target).Property.Name, _member.ValueOf(property.Value)))
+            .ToArray()),
         IArrayCreationOperation creation => creation.Initializer is null ? UnitValue.Constant : _member.ValueOf(creation.Initializer),
         IArrayInitializerOperation initializer => _operators.Alternatives(initializer.ElementValues.ToArray()),
         ICollectionExpressionOperation collection => _operators.Alternatives(collection.Elements.ToArray()),
