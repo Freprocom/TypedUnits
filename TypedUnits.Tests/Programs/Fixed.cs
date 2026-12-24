@@ -16,11 +16,11 @@ sealed class RowInAllFolds;
 sealed class Notional;
 sealed class Margin;
 
-record Signals([Count<Trade>] int CaughtTrades, [Count<Trade>] int FalseTrades, [Count<Row>] int MissedRows, [Count<Row>] int QuietRows, [Count<Trade>] int MissedTrades, [Count<Trade>] int QuietTrades);
-record Order([Per<Usd<Notional>, Share>] decimal Price, [Share] decimal Quantity);
-record Limits([Usd<Margin>] decimal MaxMargin, [Per<Usd<Notional>, Usd<Margin>>] decimal Leverage);
-record Account([Dollars] double[] DailyProfits, [DailyReturn] double[] DailyReturns);
-class Fold { [Count<RowInFold>] public int Rows; }
+sealed record Signals([Count<Trade>] int CaughtTrades, [Count<Trade>] int FalseTrades, [Count<Row>] int MissedRows, [Count<Row>] int QuietRows, [Count<Trade>] int MissedTrades, [Count<Trade>] int QuietTrades);
+sealed record Order([Per<Usd<Notional>, Share>] decimal Price, [Share] decimal Quantity);
+sealed record Limits([Usd<Margin>] decimal MaxMargin, [Per<Usd<Notional>, Usd<Margin>>] decimal Leverage);
+sealed record Account([Dollars] double[] DailyProfits, [DailyReturn] double[] DailyReturns);
+sealed class Fold { [Count<RowInFold>] public int Rows; }
 
 static class Program
 {
