@@ -28,6 +28,8 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
 /// <summary>Says whether units fit each other, and reports the ones that don't once reporting is on.</summary>
 internal sealed class UnitChecks(Action<Diagnostic> report)
 {
+    private readonly HashSet<(string Id, Location At, string Arguments)> _reported = [];
+
     public bool Reporting { get; set; }
 
     /// <summary>Runs rules for what they work out, without what they would report.</summary>
@@ -45,16 +47,24 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
     /// The unit shared by operands that must all have the same one. The first with a unit is what
     /// the others are held against. A mix is reported on <paramref name="at"/>, or else on the operand that is wrong.
     /// </summary>
-    public UnitValue Unify(IReadOnlyList<Operand> operands, IOperation? at = null)
+    public UnitValue Unify(IReadOnlyList<Operand> operands, IOperation? at = null) => Agree(operands, at, choosing: false);
+
+    /// <summary>
+    /// The unit of operands of which one is chosen, or that are compared. Unlike arithmetic this keeps their range,
+    /// and holds the constants among them against it.
+    /// </summary>
+    public UnitValue Choose(IReadOnlyList<Operand> operands, IOperation? at = null) => Agree(operands, at, choosing: true);
+
+    private UnitValue Agree(IReadOnlyList<Operand> operands, IOperation? at, bool choosing)
     {
         // A sum has the unit of its parts, so one part with a unit is enough, whatever the others turn out to be.
         var reference = operands.FirstOrDefault(operand => operand.Value.IsKnown);
         if (reference.Operation is null)
         {
-            var group = operands.FirstOrDefault(operand => operand.Value.Kind == UnitKind.Grouped);
-            if (group.Operation is not null)
+            var groups = operands.Where(operand => operand.Value.Kind == UnitKind.Grouped).Select(operand => operand.Value).ToArray();
+            if (groups.Length > 0)
             {
-                return group.Value;
+                return choosing ? groups.Aggregate((first, second) => first.Join(second)) : groups[0].WithoutRange();
             }
 
             if (operands.Any(operand => operand.Value.Kind == UnitKind.Pending))
@@ -67,10 +77,15 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
                 : UnitValue.Constant;
         }
 
-        var result = reference.Value;
+        var shared = choosing
+            ? operands.Where(operand => operand.Value.IsKnown)
+                .Aggregate(reference.Value, (joined, operand) => joined.Join(operand.Value))
+            : reference.Value.WithoutRange();
+        var target = new Operand(shared, reference.Operation, reference.Name);
+        var result = shared;
         foreach (var operand in operands)
         {
-            if (!Require(operand, reference, at ?? operand.Operation) || operand.Value.Kind == UnitKind.Failed)
+            if (!Require(operand, target, at ?? operand.Operation) || operand.Value.Kind == UnitKind.Failed)
             {
                 result = UnitValue.Failed;
             }
@@ -98,13 +113,20 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         // The unit of a declaration describes every number of a group.
         if (value.Value.Kind == UnitKind.Grouped)
         {
+            var literal = OperationTree.WithoutConversions(value.Operation) as ITupleOperation;
             var fits = true;
             foreach (var part in value.Value.Parts.OrderBy(part => part.Key, StringComparer.Ordinal))
             {
-                fits &= Require(new Operand(part.Value, value.Operation), target, at);
+                var element = literal?.Elements[IndexOf(part.Key)];
+                fits &= Require(new Operand(part.Value, element ?? value.Operation), target, element ?? at);
             }
 
             return fits;
+        }
+
+        if (value.Value.Kind == UnitKind.Constant && target.Value.Range is { } range)
+        {
+            return InRange(value.Operation, range);
         }
 
         if (value.Value.Kind == UnitKind.Plain && target.Value.IsKnown)
@@ -121,6 +143,60 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
 
         return true;
     }
+
+    /// <summary>
+    /// Holds the constants an expression can give against a range: the expression itself, or what it chooses among
+    /// or lists. Each one outside is reported on itself.
+    /// </summary>
+    private bool InRange(IOperation expression, UnitRange range)
+    {
+        var fits = true;
+        var pending = new Stack<IOperation>();
+        pending.Push(expression);
+        while (pending.Count > 0)
+        {
+            var operation = pending.Pop();
+            if (operation.ConstantValue is { HasValue: true, Value: IConvertible number } && UnitRange.IsNumber(number))
+            {
+                if (!range.Holds(number))
+                {
+                    fits = false;
+                    Outside(operation, range);
+                }
+
+                continue;
+            }
+
+            foreach (var part in Given(OperationTree.WithoutConversions(operation)))
+            {
+                pending.Push(part);
+            }
+        }
+
+        return fits;
+    }
+
+    private static IEnumerable<IOperation> Given(IOperation operation) => operation switch
+    {
+        IConditionalOperation { WhenFalse: { } whenFalse } choice => [choice.WhenTrue, whenFalse],
+        ICoalesceOperation coalesce => [coalesce.Value, coalesce.WhenNull],
+        ISwitchExpressionOperation choice => choice.Arms.Select(arm => arm.Value),
+        ITupleOperation tuple => tuple.Elements,
+        IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
+        IArrayInitializerOperation initializer => initializer.ElementValues,
+        ICollectionExpressionOperation collection => collection.Elements,
+        _ => [],
+    };
+
+    private void Outside(IOperation constant, UnitRange range) => Report(
+        Diagnostics.OutsideRange,
+        constant,
+        [range.Declared],
+        TextOf(constant),
+        range.Declared.Description,
+        range.Minimum.ToString(CultureInfo.InvariantCulture),
+        range.Maximum.ToString(CultureInfo.InvariantCulture),
+        range.Declared.Place);
 
     /// <summary>A group written into a group is held against it element by element.</summary>
     private bool RequireParts(Operand value, Operand target, IOperation at)
@@ -203,7 +279,13 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         if (Reporting)
         {
             var locations = origins.Select(origin => origin.Location).OfType<Location>().Distinct();
-            report(Diagnostic.Create(descriptor, at.Syntax.GetLocation(), locations, arguments));
+            var location = at.Syntax.GetLocation();
+
+            // The values of a params array are checked as the array and as the arguments: one mistake, one error.
+            if (_reported.Add((descriptor.Id, location, string.Join("\n", arguments))))
+            {
+                report(Diagnostic.Create(descriptor, location, locations, arguments));
+            }
         }
     }
 }

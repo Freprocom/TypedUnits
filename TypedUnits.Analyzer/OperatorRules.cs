@@ -30,21 +30,21 @@ internal sealed class OperatorRules(MemberState member)
             case BinaryOperatorKind.LeftShift:
             case BinaryOperatorKind.RightShift:
             case BinaryOperatorKind.UnsignedRightShift:
-                return left;
+                return left.WithoutRange();
             case BinaryOperatorKind.Add:
             case BinaryOperatorKind.Subtract:
             case BinaryOperatorKind.Remainder:
             case BinaryOperatorKind.And:
             case BinaryOperatorKind.Or:
             case BinaryOperatorKind.ExclusiveOr:
-                return Pair(binary.LeftOperand, binary.RightOperand);
+                return member.Checks.Unify(Both(binary.LeftOperand, binary.RightOperand), binary.RightOperand);
             case BinaryOperatorKind.Equals:
             case BinaryOperatorKind.NotEquals:
             case BinaryOperatorKind.LessThan:
             case BinaryOperatorKind.LessThanOrEqual:
             case BinaryOperatorKind.GreaterThan:
             case BinaryOperatorKind.GreaterThanOrEqual:
-                return Comparison(Pair(binary.LeftOperand, binary.RightOperand));
+                return Comparison(Compared(binary.LeftOperand, binary.RightOperand));
             default:
                 return UnitValue.Plain;
         }
@@ -61,7 +61,7 @@ internal sealed class OperatorRules(MemberState member)
         var elements = new UnitValue[left.Elements.Length];
         for (var i = 0; i < elements.Length; i++)
         {
-            elements[i] = Pair(left.Elements[i], right.Elements[i]);
+            elements[i] = Compared(left.Elements[i], right.Elements[i]);
         }
 
         return elements.Any(element => element.Kind == UnitKind.Pending) ? UnitValue.Waiting(elements) : UnitValue.Plain;
@@ -69,6 +69,20 @@ internal sealed class OperatorRules(MemberState member)
 
     public UnitValue Kept(IMethodSymbol? operatorMethod, IOperation operand) =>
         operatorMethod is null ? member.ValueOf(operand) : DeclaredBy(operatorMethod);
+
+    /// <summary>A negated number, or a complement, may be outside the range its operand is in.</summary>
+    public UnitValue Unary(IUnaryOperation unary)
+    {
+        var value = Kept(unary.OperatorMethod, unary.Operand);
+        return unary.OperatorMethod is null && unary.OperatorKind != UnaryOperatorKind.Plus ? value.WithoutRange() : value;
+    }
+
+    public UnitValue Increment(IIncrementOrDecrementOperation increment)
+    {
+        member.DropRange(increment.Target);
+        var value = Kept(increment.OperatorMethod, increment.Target);
+        return increment.OperatorMethod is null ? value.WithoutRange() : value;
+    }
 
     public UnitValue Conversion(IConversionOperation conversion)
     {
@@ -84,10 +98,11 @@ internal sealed class OperatorRules(MemberState member)
     }
 
     public UnitValue Alternatives(params IOperation[] alternatives) =>
-        member.Checks.Unify(alternatives.Select(alternative => member.OperandOf(alternative)).ToArray());
+        member.Checks.Choose(alternatives.Select(alternative => member.OperandOf(alternative)).ToArray());
 
-    private UnitValue Pair(IOperation left, IOperation right) =>
-        member.Checks.Unify([member.OperandOf(left), member.OperandOf(right)], right);
+    private Operand[] Both(IOperation left, IOperation right) => [member.OperandOf(left), member.OperandOf(right)];
+
+    private UnitValue Compared(IOperation left, IOperation right) => member.Checks.Choose(Both(left, right), right);
 
     private static UnitValue Comparison(UnitValue operands) =>
         operands.Kind == UnitKind.Pending ? operands : UnitValue.Plain;

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace TypedUnits.Analyzer;
@@ -6,14 +7,18 @@ namespace TypedUnits.Analyzer;
 /// <summary>The types of the TypedUnits library as one compilation sees them.</summary>
 internal sealed class UnitSymbols
 {
+    private readonly Compilation _compilation;
     private readonly INamedTypeSymbol _unit;
+    private readonly INamedTypeSymbol? _inRange;
     private readonly INamedTypeSymbol? _per;
     private readonly INamedTypeSymbol? _times;
     private readonly INamedTypeSymbol? _plain;
 
     private UnitSymbols(Compilation compilation, INamedTypeSymbol unit)
     {
+        _compilation = compilation;
         _unit = unit;
+        _inRange = compilation.GetTypeByMetadataName("TypedUnits.InRangeAttribute");
         _per = compilation.GetTypeByMetadataName("TypedUnits.Per`2");
         _times = compilation.GetTypeByMetadataName("TypedUnits.Times`2");
         _plain = compilation.GetTypeByMetadataName("TypedUnits.Plain");
@@ -50,6 +55,30 @@ internal sealed class UnitSymbols
     public bool IsPlain(ITypeSymbol? type) => SymbolEqualityComparer.Default.Equals(type, _plain);
 
     public bool IsSame(ITypeSymbol? type) => SymbolEqualityComparer.Default.Equals(type, Same);
+
+    /// <summary>The ends a unit class gives its values, if it gives any.</summary>
+    public (double Minimum, double Maximum)? Ends(ITypeSymbol unit)
+    {
+        var said = unit.OriginalDefinition.GetAttributes()
+            .FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, _inRange));
+        var ends = said?.ConstructorArguments.Select(argument => argument.Value).OfType<double>().ToArray() ?? [];
+        return ends.Length != 0 ? (ends.First(), ends.Last()) : null;
+    }
+
+    /// <summary>The range of a unit class. One that holds no value is reported on its class, and is none here.</summary>
+    public UnitRange? RangeOf(ITypeSymbol unit) =>
+        Ends(unit) is var (minimum, maximum) && !(minimum > maximum)
+            ? new UnitRange(minimum, maximum, ClassOrigin(unit))
+            : null;
+
+    /// <summary>A unit class as what declares something about its unit.</summary>
+    private Origin ClassOrigin(ITypeSymbol unit)
+    {
+        var name = unit.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        return SymbolEqualityComparer.Default.Equals(unit.ContainingAssembly, _compilation.Assembly)
+            ? Origin.InSource(name, unit.OriginalDefinition.Locations[0])
+            : Origin.InAssembly(name, unit.ContainingAssembly);
+    }
 
     /// <summary>Takes <c>Per</c> and <c>Times</c> apart into the units they are made of.</summary>
     public UnitProduct Expand(ITypeSymbol unit)

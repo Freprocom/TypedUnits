@@ -56,7 +56,11 @@ internal static partial class Analysis
             .Select((text, index) => (Line: index + 1, Id: ExpectedId().Match(text)))
             .Where(line => line.Id.Success)
             .Select(line => $"line {line.Line}: {line.Id.Groups[1].Value}");
-        var actual = (await DiagnoseAsync(files, libraries))
+        var all = await DiagnoseAsync(files, libraries);
+
+        // One mistake gives one error.
+        Assert.Empty(all.GroupBy(diagnostic => diagnostic.ToString()).Where(same => same.Count() > 1).Select(same => same.Key));
+        var actual = all
             .Select(diagnostic => $"line {diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: {diagnostic.Id}");
 
         Assert.Equal(expected.Order().Distinct(), actual.Order().Distinct());

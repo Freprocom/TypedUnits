@@ -20,7 +20,9 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             Diagnostics.MissingUnit,
             Diagnostics.UndeclaredBoundary,
             Diagnostics.UnusedReason,
-            Diagnostics.UnexplainedChange);
+            Diagnostics.UnexplainedChange,
+            Diagnostics.OutsideRange,
+            Diagnostics.EmptyRange);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -41,6 +43,7 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             start.RegisterCompilationEndAction(relabels.ReportUnused);
             StrictRules.Register(start, symbols, declared);
             RedeclarationRules.Register(start, declared);
+            UnitClassRules.Register(start, symbols);
         });
     }
 }

@@ -52,6 +52,36 @@ internal sealed class UnitValue
 
     public ImmutableArray<Origin> Origins { get; }
 
+    /// <summary>The values the number can have, where its unit's range is still known to hold.</summary>
+    public UnitRange? Range { get; private set; }
+
+    /// <summary>The same value with this range. Only a known value has one.</summary>
+    public UnitValue WithRange(UnitRange? range) =>
+        !IsKnown || ReferenceEquals(range, Range) ? this : new UnitValue(Kind, Unit, Origins) { Range = range };
+
+    /// <summary>What is left after arithmetic: the unit, but no range, in the elements of a group too.</summary>
+    public UnitValue WithoutRange() => Kind == UnitKind.Grouped
+        ? Changed(Parts.Select(part => (part.Key, part.Value.WithoutRange())))
+        : WithRange(null);
+
+    /// <summary>This value where it may be the other one instead: with a range that covers both, if both have one.</summary>
+    public UnitValue Join(UnitValue other)
+    {
+        if (Kind == UnitKind.Grouped && other.Kind == UnitKind.Grouped)
+        {
+            return Changed(Parts.Select(part => (part.Key, part.Value.Join(other.Part(part.Key)))));
+        }
+
+        return IsKnown && other.IsKnown ? WithRange(UnitRange.Join(Range, other.Range)) : this;
+    }
+
+    /// <summary>A group with these elements, or this one where none of them is another.</summary>
+    private UnitValue Changed(IEnumerable<(string Name, UnitValue Value)> parts)
+    {
+        var changed = parts.ToArray();
+        return changed.All(part => ReferenceEquals(part.Value, Parts[part.Name])) ? this : Group(changed);
+    }
+
     public bool IsKnown => Kind == UnitKind.Known;
 
     /// <summary>A declaration that says <c>Plain</c>: a plain number that no unit may be put into.</summary>

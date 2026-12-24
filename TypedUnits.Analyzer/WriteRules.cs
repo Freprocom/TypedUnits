@@ -36,9 +36,12 @@ internal sealed class WriteRules(MemberState member)
     {
         var target = member.OperandOf(assignment.Target);
         var value = member.OperandOf(assignment.Value);
+
+        // Whatever the operator makes of the two may be outside the range the target was in.
+        member.DropRange(assignment.Target);
         if (assignment.OperatorMethod is not null || assignment.Type?.SpecialType == SpecialType.System_String)
         {
-            return target.Value;
+            return target.Value.WithoutRange();
         }
 
         // What is declared Plain takes no number with a unit, however it is put in.
@@ -53,13 +56,13 @@ internal sealed class WriteRules(MemberState member)
             case BinaryOperatorKind.Add:
             case BinaryOperatorKind.Subtract:
             case BinaryOperatorKind.Remainder:
-                Offer(assignment.Target, value.Value);
+                Offer(assignment.Target, value.Value.WithoutRange());
                 return member.Checks.Unify([target, value], assignment.Value);
             case BinaryOperatorKind.Multiply:
             case BinaryOperatorKind.Divide:
-                return Scale(target, value);
+                return Scale(target, value).WithoutRange();
             default:
-                return target.Value;
+                return target.Value.WithoutRange();
         }
     }
 
@@ -219,7 +222,8 @@ internal sealed class WriteRules(MemberState member)
     {
         if (OperationTree.WithoutConversions(counter) is ILocalReferenceOperation reference && counters.Contains(reference.Local))
         {
-            member.Locals.Offer(reference.Local, member.ValueOf(limit));
+            // A counter runs up or down to its limit, so it isn't in the limit's range.
+            member.Locals.Offer(reference.Local, member.ValueOf(limit).WithoutRange());
         }
     }
 

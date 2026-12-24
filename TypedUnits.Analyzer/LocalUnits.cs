@@ -90,15 +90,38 @@ internal sealed class LocalUnits
     /// </summary>
     public void OfferFromUse(ISymbol symbol, UnitValue value)
     {
-        if (!_locals.TryGetValue(symbol, out var local) || local.Value.CarriesUnits)
+        if (!_locals.TryGetValue(symbol, out var local))
         {
             return;
         }
 
-        if (value.CarriesUnits || (value.Kind == UnitKind.Failed && local.IsPending))
+        if (local.Value.CarriesUnits)
         {
-            local.Value = value;
+            Join(local, value);
+        }
+        else if (value.CarriesUnits || (value.Kind == UnitKind.Failed && local.IsPending))
+        {
+            local.Value = local.Unranged ? value.WithoutRange() : value;
             _changed = true;
+        }
+    }
+
+    /// <summary>The local, or the element of it, has no range from here on, whatever is written to it.</summary>
+    public void DropRange(ISymbol symbol, IReadOnlyList<string> path)
+    {
+        _locals.TryGetValue(symbol, out var local);
+        foreach (var element in path)
+        {
+            if (local is null || !local.Elements.TryGetValue(element, out local))
+            {
+                return;
+            }
+        }
+
+        if (local is not null)
+        {
+            local.Unranged = true;
+            Set(local, local.Value.WithoutRange());
         }
     }
 
@@ -190,15 +213,31 @@ internal sealed class LocalUnits
 
         // A write that waits only for the local it writes, as in a = a + 1, says nothing new about it.
         local.Seen(ReferenceEquals(value.WaitsOn, local) ? UnitKind.Constant : value.Kind);
-        if (value.CarriesUnits && !local.Value.CarriesUnits)
+        if (local.Value.CarriesUnits)
         {
-            local.Value = value;
-            _changed = true;
+            Join(local, value);
+        }
+        else if (value.CarriesUnits)
+        {
+            Set(local, local.Unranged ? value.WithoutRange() : value);
         }
 
         if (_counted)
         {
             SettleIfAllSeen(local);
+        }
+    }
+
+    /// <summary>A local that is written again has a range that covers everything written to it.</summary>
+    private void Join(Local local, UnitValue value) =>
+        Set(local, local.Value.Join(local.Unranged ? value.WithoutRange() : value));
+
+    private void Set(Local local, UnitValue value)
+    {
+        if (!ReferenceEquals(local.Value, value))
+        {
+            local.Value = value;
+            _changed = true;
         }
     }
 
@@ -227,6 +266,9 @@ internal sealed class LocalUnits
         public Dictionary<string, Local> Elements { get; } = [];
 
         public UnitValue Value { get; set; } = value;
+
+        /// <summary>Whether something is computed in place, so no range holds.</summary>
+        public bool Unranged { get; set; }
 
         /// <summary>How many writes offer this local a value in each pass.</summary>
         public int Writes { get; set; }

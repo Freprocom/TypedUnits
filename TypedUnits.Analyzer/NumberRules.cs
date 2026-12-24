@@ -45,12 +45,13 @@ internal static class NumberRules
 
         switch (method.Name)
         {
-            case "Abs" or "Min" or "Max" or "Clamp" or "Floor" or "Ceiling" or "Truncate"
-                or "Hypot" or "MaxMagnitude" or "MinMagnitude" or "BitIncrement" or "BitDecrement":
+            case "Min" or "Max" or "Clamp" or "MaxMagnitude" or "MinMagnitude":
+                return member.Checks.Choose(numbers);
+            case "Abs" or "Floor" or "Ceiling" or "Truncate" or "Hypot" or "BitIncrement" or "BitDecrement":
                 return member.Checks.Unify(numbers);
             case "Round" or "CopySign":
                 // The other arguments give digits, a way of rounding or a sign.
-                return numbers[0].Value;
+                return numbers[0].Value.WithoutRange();
             case "Sqrt":
                 return member.Checks.Unify(numbers).Root(SquareDegree);
             case "Cbrt":
@@ -67,7 +68,7 @@ internal static class NumberRules
     private static UnitValue Compared(IInvocationOperation invocation, IOperation instance, MemberState member)
     {
         var others = invocation.Arguments.Where(argument => argument.Parameter is { } parameter && Numbers.IsNumber(parameter.Type));
-        var compared = others.Select(argument => member.Checks.Unify(
+        var compared = others.Select(argument => member.Checks.Choose(
             [member.OperandOf(instance), member.OperandOf(argument.Value)],
             argument.Value)).ToArray();
         return compared.Any(unit => unit.Kind is UnitKind.Pending or UnitKind.Failed) ? UnitValue.Waiting(compared) : UnitValue.Plain;
@@ -77,7 +78,8 @@ internal static class NumberRules
     private static UnitValue Aggregate(IInvocationOperation invocation, MemberState member)
     {
         var selector = invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Type.TypeKind == TypeKind.Delegate);
-        return selector is null ? OfFirstParameter(invocation, member) : member.ValueOf(selector.Value);
+        var value = selector is null ? OfFirstParameter(invocation, member) : member.ValueOf(selector.Value);
+        return invocation.TargetMethod.Name == "Sum" ? value.WithoutRange() : value;
     }
 
     /// <summary>The value given to the first parameter: the number to round, or the elements of a sequence.</summary>

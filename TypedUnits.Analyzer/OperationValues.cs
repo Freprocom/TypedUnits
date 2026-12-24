@@ -60,8 +60,8 @@ internal sealed class OperationValues
 
         IBinaryOperation binary => _operators.Binary(binary),
         ITupleBinaryOperation comparison => _operators.Tuples(comparison),
-        IUnaryOperation unary => _operators.Kept(unary.OperatorMethod, unary.Operand),
-        IIncrementOrDecrementOperation increment => _operators.Kept(increment.OperatorMethod, increment.Target),
+        IUnaryOperation unary => _operators.Unary(unary),
+        IIncrementOrDecrementOperation increment => _operators.Increment(increment),
         ITranslatedQueryOperation query => _member.ValueOf(query.Operation),
         IConversionOperation conversion => _operators.Conversion(conversion),
         IConditionalOperation { Type: not null, WhenFalse: { } whenFalse } conditional =>

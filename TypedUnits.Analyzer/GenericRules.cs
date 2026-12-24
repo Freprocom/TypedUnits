@@ -143,7 +143,12 @@ internal sealed class GenericRules(MemberState member)
             return null;
         }
 
-        return units.TryGetValue(result, out var own) ? own : OfReceiver(result, call);
+        var value = units.TryGetValue(result, out var own) ? own : OfReceiver(result, call);
+
+        // A number that a method of the type gives may be a sum or any other arithmetic on what it was given.
+        return call.Creation is null && Numbers.IsNumber(call.Method.ReturnType) && !OnlyChooses(call.Method)
+            ? value.WithoutRange()
+            : value;
     }
 
     /// <summary>
@@ -303,7 +308,25 @@ internal sealed class GenericRules(MemberState member)
             .SelectMany(Sources)
             .Concat(Elements(call.Creation, type))
             .ToArray();
-        return member.Checks.Unify(sources);
+        return IsOfBaseLibrary(call.Method) ? member.Checks.Choose(sources) : member.Checks.Unify(sources);
+    }
+
+    private static bool OnlyChooses(IMethodSymbol method) =>
+        IsOfBaseLibrary(method) && method.Name is "First" or "FirstOrDefault" or "Last" or "LastOrDefault" or "Single"
+            or "SingleOrDefault" or "ElementAt" or "ElementAtOrDefault" or "Min" or "Max" or "MinBy" or "MaxBy" or "Average"
+            or "Aggregate" or "Find" or "FindLast" or "Peek" or "Pop" or "Dequeue" or "GetValueOrDefault" or "GetValue"
+            or "Exchange" or "CompareExchange";
+
+    /// <summary>Whether a method is in the <c>System</c> namespace or one inside it.</summary>
+    private static bool IsOfBaseLibrary(IMethodSymbol method)
+    {
+        var outermost = method.ContainingNamespace;
+        while (outermost is { ContainingNamespace.IsGlobalNamespace: false })
+        {
+            outermost = outermost.ContainingNamespace;
+        }
+
+        return outermost is { Name: "System" };
     }
 
     private IEnumerable<Operand> Sources(IArgumentOperation argument)

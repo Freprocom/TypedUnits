@@ -29,6 +29,9 @@ internal sealed class Origin : IEquatable<Origin>
 
     public static Origin InAssembly(string description, IAssemblySymbol assembly) => new(description, assembly.Name, null);
 
+    /// <summary>The same place under another description.</summary>
+    public Origin Named(string description) => new(description, Place, Location);
+
     public bool Equals(Origin? other) =>
         other is not null && Description == other.Description && Place == other.Place && Equals(Location, other.Location);
 

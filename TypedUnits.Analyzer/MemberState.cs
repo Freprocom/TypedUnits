@@ -67,6 +67,23 @@ internal sealed class MemberState(
         }
     }
 
+    /// <summary>What is computed in place, as by <c>+=</c> or <c>++</c>, stays in no range.</summary>
+    public void DropRange(IOperation target)
+    {
+        switch (OperationTree.Behind(WriteRules.Container(target) ?? target))
+        {
+            case ILocalReferenceOperation local:
+                Locals.DropRange(local.Local, []);
+                break;
+            case IParameterReferenceOperation parameter:
+                Locals.DropRange(parameter.Parameter, []);
+                break;
+            case IFieldReferenceOperation field when OperationTree.TupleElement(field) is { } element:
+                Locals.DropRange(element.Local, element.Path);
+                break;
+        }
+    }
+
     public IReadOnlyList<Operand> ReturnsOf(IOperation lambda) =>
         _returns.TryGetValue(lambda, out var operands) ? operands : [];
 

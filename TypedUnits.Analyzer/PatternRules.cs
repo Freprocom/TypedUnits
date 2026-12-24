@@ -28,7 +28,7 @@ internal sealed class PatternRules(MemberState member)
     {
         if (Input(pattern) is { } input)
         {
-            member.Checks.Unify([member.OperandOf(input), member.OperandOf(value)], value);
+            member.Checks.Choose([member.OperandOf(input), member.OperandOf(value)], value);
         }
 
         return UnitValue.Plain;
@@ -38,7 +38,7 @@ internal sealed class PatternRules(MemberState member)
     {
         if (OperationTree.Ancestor<ISwitchOperation>(clause) is { } choice)
         {
-            member.Checks.Unify([member.OperandOf(choice.Value), member.OperandOf(clause.Value)], clause.Value);
+            member.Checks.Choose([member.OperandOf(choice.Value), member.OperandOf(clause.Value)], clause.Value);
         }
 
         return UnitValue.Plain;

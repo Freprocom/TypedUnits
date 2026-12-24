@@ -46,4 +46,20 @@ internal static class Diagnostics
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor OutsideRange = new(
+        "TU0006",
+        "A constant is outside the range of its unit",
+        "{0} is outside {1}, which goes from {2} to {3} ({4})",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor EmptyRange = new(
+        "TU0007",
+        "A range of a unit holds no value",
+        "{0} goes from {1} to {2}, which holds no value",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

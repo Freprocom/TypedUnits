@@ -53,7 +53,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
             WriteBack(argument, Target(argument, unit ?? UnitValue.Plain, name, declared));
         }
-        else if (unit is not null)
+        else if (unit is not null && argument.ArgumentKind != ArgumentKind.DefaultValue)
         {
             foreach (var passed in Passed(argument))
             {
@@ -111,7 +111,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         if (creation.Initializer is { } initializer
             && Added(initializer).Select(added => member.OperandOf(added.Value)).ToArray() is { Length: > 0 } elements)
         {
-            return member.Checks.Unify(elements);
+            return member.Checks.Choose(elements);
         }
 
         return creation.Arguments.IsEmpty ? UnitValue.Constant : UnitValue.Plain;
@@ -149,7 +149,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     /// <summary>A lambda's value is what it returns.</summary>
     public UnitValue Lambda(IAnonymousFunctionOperation lambda) =>
         Numbers.CanHold(lambda.Symbol.ReturnType)
-            ? member.Declared.OfReturn(lambda.Symbol) ?? member.Checks.Unify(member.ReturnsOf(lambda))
+            ? member.Declared.OfReturn(lambda.Symbol) ?? member.Checks.Choose(member.ReturnsOf(lambda))
             : UnitValue.Plain;
 
     public UnitValue Delegate(IDelegateCreationOperation creation) => creation.Target switch
@@ -203,11 +203,18 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     {
         var unit = invocation.TargetMethod.TypeArguments[0];
         var description = "As<" + unit.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) + ">()";
-        var given = UnitValue.Known(member.Symbols.Expand(unit), Origin.InSource(description, invocation.Syntax.GetLocation()));
+        var given = UnitValue.Known(member.Symbols.Expand(unit), Origin.InSource(description, invocation.Syntax.GetLocation()))
+            .WithRange(member.Symbols.RangeOf(unit));
         var receiver = member.OperandOf(invocation.Arguments[0].Value);
         if (receiver.Value.Kind == UnitKind.Pending)
         {
             return receiver.Value;
+        }
+
+        // A constant that is given a unit must be in its range.
+        if (receiver.Value.Kind == UnitKind.Constant && !member.Checks.Require(receiver, new Operand(given, invocation), invocation))
+        {
+            return UnitValue.Failed;
         }
 
         var changes = receiver.Value.IsKnown && !receiver.Value.Unit.SameAs(given.Unit);
@@ -300,11 +307,21 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             {
                 member.Offer(target.Value, member.ValueOf(other.Value));
             }
+
+            if (invocation.TargetMethod.Name == "Add")
+            {
+                member.DropRange(target.Value);
+            }
         }
 
-        return numbers.Length == 0
-            ? UnitValue.Plain
-            : member.Checks.Unify(numbers.Select(argument => member.OperandOf(argument.Value)).ToArray());
+        if (numbers.Length == 0)
+        {
+            return UnitValue.Plain;
+        }
+
+        // Add is a sum; the others put a value where another was.
+        var operands = numbers.Select(argument => member.OperandOf(argument.Value)).ToArray();
+        return invocation.TargetMethod.Name == "Add" ? member.Checks.Unify(operands) : member.Checks.Choose(operands);
     }
 
     private bool IsSameParameter(IParameterSymbol parameter) =>
@@ -312,7 +329,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
     private UnitValue SameUnit(IInvocationOperation invocation)
     {
-        var shared = member.Checks.Unify(invocation.Arguments
+        var shared = member.Checks.Choose(invocation.Arguments
             .Where(argument => argument.Parameter is { } parameter && IsSameParameter(parameter))
             .OrderBy(argument => argument.Syntax.SpanStart)
             .SelectMany(Passed)
@@ -321,7 +338,8 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var method = invocation.TargetMethod;
         if (method.GetReturnTypeAttributes().Any(attribute => member.Symbols.IsSame(attribute.AttributeClass)))
         {
-            return shared;
+            // What the method makes of its arguments is unknown, so their range isn't the result's.
+            return shared.WithoutRange();
         }
 
         return member.Declared.OfReturn(method) ?? UnitValue.Plain;
