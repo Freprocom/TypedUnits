@@ -113,4 +113,20 @@ public sealed class GenericTests
             }
         }
         """);
+
+    [Fact]
+    public Task QueriesAreTheCallsTheyStandFor() => Analysis.CheckAsync("""
+        record Trip([Metre] double Length);
+
+        class C
+        {
+            void M(List<Trip> trips, [Metre] double m, [Second] double s)
+            {
+                var lengths = from trip in trips where trip.Length > m select trip.Length;
+                m = lengths.First();
+                s = lengths.First(); // TU0001
+                _ = from trip in trips where trip.Length > s select trip; // TU0001
+            }
+        }
+        """);
 }
