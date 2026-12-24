@@ -129,7 +129,9 @@ internal sealed class WriteRules(MemberState member)
 
     public UnitValue ForEach(IForEachLoopOperation loop)
     {
-        var elements = member.ValueOf(loop.Collection);
+        // An array is read through a conversion to the untyped IEnumerable.
+        var collection = loop.Collection is IConversionOperation { IsImplicit: true } conversion ? conversion.Operand : loop.Collection;
+        var elements = member.ValueOf(collection);
         if (loop.LoopControlVariable is IVariableDeclaratorOperation declarator)
         {
             member.Locals.Offer(declarator.Symbol, elements);

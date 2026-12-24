@@ -160,6 +160,27 @@ public sealed class OperatorTests
         """);
 
     [Fact]
+    public Task BoxedNumbersHaveNoUnit() => Analysis.CheckAsync("""
+        class C
+        {
+            void M<T>([Metre] double m, [Second] double s, [Metre] double[] lengths, T other)
+            {
+                _ = string.Format("{0} {1} {2} {3}", m, s, m, s);
+                _ = new object[] { m, s, "text" };
+                object[] listed = [m, s];
+                IComparable[] compared = [m, s];
+                IFormattable[] formatted = [m, 1, s];
+                _ = m.Equals((object)s);
+                double? maybe = m;
+                IEnumerable<double> all = lengths;
+                s = all.First(); // TU0001
+                s = maybe.Value; // TU0001
+                _ = new[] { m, s }; // TU0001
+            }
+        }
+        """);
+
+    [Fact]
     public Task SumOfTenThousandTerms() => Analysis.CheckAsync(
         "class C\n{\n    double M([Metre] double m, [Second] double s) => "
         + string.Join(" + ", Enumerable.Repeat("m", 10_000)) + " + s; // TU0001\n}\n");

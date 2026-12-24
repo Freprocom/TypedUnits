@@ -1,0 +1,57 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+
+namespace TypedUnits.Analyzer;
+
+/// <summary>Which types are numbers, and which can carry them.</summary>
+internal static class Numbers
+{
+    public static bool IsNumber(ITypeSymbol type) =>
+        type.SpecialType is (>= SpecialType.System_SByte and <= SpecialType.System_Double)
+            or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+        || (type.SpecialType == SpecialType.None
+            && type.AllInterfaces.Any(contract => contract.Name == "INumber" && IsIn(contract, "Numerics")));
+
+    /// <summary>
+    /// Whether a unit on this type says something: a number, an array, a collection or a generic type that has one
+    /// among its parts. A type parameter or <c>dynamic</c> might be a number.
+    /// </summary>
+    public static bool CanHold(ITypeSymbol type)
+    {
+        var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<ITypeSymbol>();
+        pending.Push(type);
+        while (pending.Count > 0)
+        {
+            var part = pending.Pop();
+            if (IsNumber(part) || part.TypeKind is TypeKind.TypeParameter or TypeKind.Dynamic)
+            {
+                return true;
+            }
+
+            if (seen.Add(part))
+            {
+                foreach (var inner in Parts(part))
+                {
+                    pending.Push(inner);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<ITypeSymbol> Parts(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol array => [array.ElementType],
+        INamedTypeSymbol named => named.TypeArguments.Concat(named.AllInterfaces
+            .Where(contract => contract.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+            .Select(contract => contract.TypeArguments[0])),
+        _ => [],
+    };
+
+    private static bool IsIn(ITypeSymbol type, string systemNamespace) =>
+        type.ContainingNamespace is { ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } inner
+        && inner.Name == systemNamespace;
+}

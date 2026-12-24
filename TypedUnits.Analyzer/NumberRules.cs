@@ -22,7 +22,7 @@ internal static class NumberRules
     private static UnitValue? Math(IInvocationOperation invocation, MemberState member)
     {
         var numbers = invocation.Arguments
-            .Where(argument => argument.Parameter is { } parameter && ReferenceRules.IsNumeric(parameter.Type))
+            .Where(argument => argument.Parameter is { } parameter && Numbers.IsNumber(parameter.Type))
             .OrderBy(argument => argument.Parameter?.Ordinal)
             .Select(argument => member.OperandOf(argument.Value))
             .ToArray();
@@ -45,7 +45,7 @@ internal static class NumberRules
         member.ValueOf(invocation.Arguments.First(argument => argument.Parameter?.Ordinal == 0).Value);
 
     private static bool IsMathType(INamedTypeSymbol type) =>
-        ReferenceRules.IsNumeric(type)
+        Numbers.IsNumber(type)
         || (type.Name is "Math" or "MathF" && type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true });
 
     private static bool IsEnumerable(INamedTypeSymbol type) =>

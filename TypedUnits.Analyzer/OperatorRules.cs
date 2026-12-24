@@ -70,8 +70,18 @@ internal sealed class OperatorRules(MemberState member)
     public UnitValue Kept(IMethodSymbol? operatorMethod, IOperation operand) =>
         operatorMethod is null ? member.ValueOf(operand) : DeclaredBy(operatorMethod);
 
-    public UnitValue Conversion(IConversionOperation conversion) =>
-        Kept(conversion.Conversion.IsUserDefined ? conversion.OperatorMethod : null, conversion.Operand);
+    public UnitValue Conversion(IConversionOperation conversion)
+    {
+        if (conversion.Conversion.IsUserDefined)
+        {
+            return Kept(conversion.OperatorMethod, conversion.Operand);
+        }
+
+        var operand = member.ValueOf(conversion.Operand);
+        var keeps = conversion.Type is not { } type || Numbers.CanHold(type)
+            || operand.Kind is UnitKind.Pending or UnitKind.Failed;
+        return keeps ? operand : UnitValue.Plain;
+    }
 
     public UnitValue Alternatives(params IOperation[] alternatives) =>
         member.Checks.Unify(alternatives.Select(alternative => member.OperandOf(alternative)).ToArray());

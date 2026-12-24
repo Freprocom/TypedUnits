@@ -37,8 +37,5 @@ internal sealed class ReferenceRules(MemberState member)
         instance is not null
         && originalType is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter
         && SymbolEqualityComparer.Default.Equals(parameter.ContainingType, containingType.OriginalDefinition)
-        && containingType.TypeArguments.Count(IsNumeric) == UnambiguousNumericArguments;
-
-    public static bool IsNumeric(ITypeSymbol type) =>
-        type.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double;
+        && containingType.TypeArguments.Count(Numbers.IsNumber) == UnambiguousNumericArguments;
 }
