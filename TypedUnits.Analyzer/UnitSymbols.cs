@@ -68,17 +68,75 @@ internal sealed class UnitSymbols
         return product;
     }
 
+    /// <summary>The <c>Per</c> or <c>Times</c> a unit expands to. A cyclic class would expand without end, so it has none.</summary>
     private INamedTypeSymbol? Composite(ITypeSymbol type)
+    {
+        var composite = Base(type);
+        return composite is null || type is not INamedTypeSymbol named || IsCyclic(named.OriginalDefinition) ? null : composite;
+    }
+
+    private INamedTypeSymbol? Base(ITypeSymbol type)
     {
         for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, _per)
-                || SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, _times))
+            if (IsOperator(current))
             {
                 return current;
             }
         }
 
         return null;
+    }
+
+    private bool IsOperator(INamedTypeSymbol type) =>
+        SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _per)
+        || SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _times);
+
+    /// <summary>
+    /// Whether the type arguments of a class's <c>Per</c> or <c>Times</c> base lead back to the class, through any
+    /// nesting and through the bases of the classes met on the way. Each definition is followed once.
+    /// </summary>
+    private bool IsCyclic(INamedTypeSymbol definition)
+    {
+        if (IsOperator(definition) || Base(definition) is not { } start)
+        {
+            return false;
+        }
+
+        var followed = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<ITypeSymbol>(start.TypeArguments);
+        while (pending.Count > 0)
+        {
+            var type = pending.Pop();
+            if (type is IArrayTypeSymbol array)
+            {
+                pending.Push(array.ElementType);
+            }
+
+            if (type is not INamedTypeSymbol named)
+            {
+                continue;
+            }
+
+            if (SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, definition))
+            {
+                return true;
+            }
+
+            foreach (var argument in named.TypeArguments)
+            {
+                pending.Push(argument);
+            }
+
+            if (followed.Add(named.OriginalDefinition) && Base(named.OriginalDefinition) is { } next)
+            {
+                foreach (var argument in next.TypeArguments)
+                {
+                    pending.Push(argument);
+                }
+            }
+        }
+
+        return false;
     }
 }
