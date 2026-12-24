@@ -37,7 +37,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             {
                 foreach (var passed in Passed(argument))
                 {
-                    member.Offer(receiver, member.ValueOf(passed));
+                    member.OfferContents(receiver, member.ValueOf(passed));
                 }
             }
         }
@@ -268,7 +268,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var source = member.OperandOf(both[0]);
         if (OperationTree.Behind(both[1]) is ILocalReferenceOperation destination)
         {
-            member.Locals.OfferFromUse(destination.Local, source.Value);
+            member.Locals.OfferContentsFromUse(destination.Local, source.Value);
         }
 
         var target = member.OperandOf(both[1]);

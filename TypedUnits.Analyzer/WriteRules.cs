@@ -310,7 +310,14 @@ internal sealed class WriteRules(MemberState member)
         }
 
         // A write to an element is a write to what the container holds.
-        member.Offer(Container(target) ?? target, value);
+        if (Container(target) is { } container)
+        {
+            member.OfferContents(container, value);
+        }
+        else
+        {
+            member.Offer(target, value);
+        }
     }
 
     /// <summary>What holds the numbers that a write to an element goes into.</summary>

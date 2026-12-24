@@ -188,4 +188,57 @@ public sealed class LocalWriteTests
             "As changes 'x' from Count<Row> (parameter 'x', Test.cs:3) to Count<Trade> without a written reason in a comment '// Unit change: <reason>'",
             diagnostic.GetMessage(CultureInfo.InvariantCulture));
     }
+
+    [Fact]
+    public Task WhatIsPutThroughASpanOrAliasInItsOwnLocalIsInTheContainer() => Analysis.CheckAsync("""
+        class C
+        {
+            static void Take([Metre] double[] x) { }
+            static void Seconds([Second] double[] x) { }
+            static void List([Metre] List<double> x) { }
+
+            void M([Metre] double m, [Metre] double[] source, bool first)
+            {
+                var a = new double[3];
+                var v = a.AsSpan();
+                v.Fill(m);
+                Take(a);
+                Seconds(a); // TU0001
+
+                var b = new double[3];
+                var c = b;
+                c[0] = m;
+                Take(b);
+                Seconds(b); // TU0001
+
+                var d = new double[3];
+                Span<double> e;
+                e = d;
+                var f = e.Slice(1);
+                var g = f;
+                g[0] = m;
+                Take(d);
+                Seconds(d); // TU0001
+
+                var list = new List<double>();
+                var same = list;
+                same.Add(m);
+                List(list);
+
+                var h = new double[3];
+                var (i, _) = (h, 0);
+                Array.Copy(source, i, 1);
+                Take(h);
+
+                var j = new double[3];
+                var k = j;
+                while (first)
+                {
+                    k[0] = m;
+                    k = j;
+                }
+                Take(j);
+            }
+        }
+        """);
 }

@@ -14,6 +14,7 @@ internal sealed class LocalUnits
 {
     private readonly Dictionary<ISymbol, Local> _locals = new(SymbolEqualityComparer.Default);
     private readonly List<Local> _inSourceOrder = [];
+    private readonly Dictionary<ISymbol, List<ISymbol>> _aliased = new(SymbolEqualityComparer.Default);
     private bool _counted;
     private bool _changed;
 
@@ -28,6 +29,35 @@ internal sealed class LocalUnits
         if (!_locals.ContainsKey(symbol))
         {
             _locals.Add(symbol, New(type, staysConstant));
+        }
+    }
+
+    /// <summary>Remembers that the local is, or is a view of, the container that the other local holds.</summary>
+    public void Alias(ISymbol local, ISymbol of)
+    {
+        if (!_aliased.TryGetValue(local, out var others))
+        {
+            _aliased.Add(local, others = []);
+        }
+
+        others.Add(of);
+    }
+
+    /// <summary>What is put into the container of a local is in every container it is an alias of.</summary>
+    public void OfferContents(ISymbol symbol, UnitValue value)
+    {
+        foreach (var holder in Holders(symbol))
+        {
+            Offer(holder, value);
+        }
+    }
+
+    /// <summary>The same for a copy into the container, which counts as <see cref="OfferFromUse"/> does.</summary>
+    public void OfferContentsFromUse(ISymbol symbol, UnitValue value)
+    {
+        foreach (var holder in Holders(symbol))
+        {
+            OfferFromUse(holder, value);
         }
     }
 
@@ -158,6 +188,22 @@ internal sealed class LocalUnits
         }
 
         return true;
+    }
+
+    /// <summary>The local and all it is an alias of, directly or through others, each once.</summary>
+    private List<ISymbol> Holders(ISymbol first)
+    {
+        var holders = new List<ISymbol> { first };
+        var seen = new HashSet<ISymbol>(holders, SymbolEqualityComparer.Default);
+        for (var i = 0; i < holders.Count; i++)
+        {
+            if (_aliased.TryGetValue(holders[i], out var others))
+            {
+                holders.AddRange(others.Where(seen.Add));
+            }
+        }
+
+        return holders;
     }
 
     private static UnitValue ValueOf(Local local)

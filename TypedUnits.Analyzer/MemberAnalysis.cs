@@ -45,6 +45,7 @@ internal sealed class MemberAnalysis
         foreach (var (operation, _) in steps)
         {
             SplitLocals(operation);
+            AddAliases(operation);
         }
 
         var passes = 0;
@@ -148,6 +149,55 @@ internal sealed class MemberAnalysis
             }
         }
     }
+
+    /// <summary>A local container that is written from another local, or from a view of one, is an alias of it.</summary>
+    private void AddAliases(IOperation operation)
+    {
+        var (target, value) = operation switch
+        {
+            IVariableDeclaratorOperation { Initializer.Value: { } initial } declarator => (declarator.Symbol, initial),
+            ISimpleAssignmentOperation assignment => (Referenced(assignment.Target), assignment.Value),
+            ICoalesceAssignmentOperation assignment => (Referenced(assignment.Target), assignment.Value),
+            _ => (null, null),
+        };
+        if (target is not null && value is not null)
+        {
+            AddAlias(target, value);
+        }
+
+        if (operation is IDeconstructionAssignmentOperation deconstruction
+            && OperationTree.WithoutConversions(deconstruction.Value) is ITupleOperation values)
+        {
+            var left = deconstruction.Target is IDeclarationExpressionOperation declaration ? declaration.Expression : deconstruction.Target;
+            if (left is ITupleOperation targets)
+            {
+                for (var i = 0; i < targets.Elements.Length; i++)
+                {
+                    var element = targets.Elements[i] is IDeclarationExpressionOperation declared ? declared.Expression : targets.Elements[i];
+                    if (Referenced(element) is { } written)
+                    {
+                        AddAlias(written, values.Elements[i]);
+                    }
+                }
+            }
+        }
+    }
+
+    private void AddAlias(ISymbol local, IOperation value)
+    {
+        var type = local is ILocalSymbol declared ? declared.Type : ((IParameterSymbol)local).Type;
+        if (!Numbers.IsNumber(type) && !type.IsTupleType && Referenced(OperationTree.Behind(value)) is { } other)
+        {
+            _locals.Alias(local, other);
+        }
+    }
+
+    private static ISymbol? Referenced(IOperation operation) => operation switch
+    {
+        ILocalReferenceOperation local => local.Local,
+        IParameterReferenceOperation parameter => parameter.Parameter,
+        _ => null,
+    };
 
     private void AddLocal(IOperation operation)
     {

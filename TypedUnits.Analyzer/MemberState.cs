@@ -67,6 +67,23 @@ internal sealed class MemberState(
         }
     }
 
+    /// <summary>Gives a value to what holds the numbers of a container: an element or an added value goes into it.</summary>
+    public void OfferContents(IOperation container, UnitValue value)
+    {
+        switch (OperationTree.Behind(container))
+        {
+            case ILocalReferenceOperation local:
+                Locals.OfferContents(local.Local, value);
+                break;
+            case IParameterReferenceOperation parameter:
+                Locals.OfferContents(parameter.Parameter, value);
+                break;
+            default:
+                Offer(container, value);
+                break;
+        }
+    }
+
     /// <summary>
     /// Reports a value of an exact unit that gets from a type into a floating one. One that was floating already was
     /// reported where it got there.
