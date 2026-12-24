@@ -23,7 +23,8 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             Diagnostics.UnexplainedChange,
             Diagnostics.OutsideRange,
             Diagnostics.EmptyRange,
-            Diagnostics.InexactType);
+            Diagnostics.InexactType,
+            Diagnostics.LibraryTwice);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -31,9 +32,15 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
-            var symbols = UnitSymbols.Find(start.Compilation);
+            var symbols = UnitSymbols.Find(start.Compilation, out var twice);
             if (symbols is null)
             {
+                if (!twice.IsEmpty)
+                {
+                    start.RegisterCompilationEndAction(end => end.ReportDiagnostic(
+                        Diagnostic.Create(Diagnostics.LibraryTwice, Location.None, string.Join(", ", twice))));
+                }
+
                 return;
             }
 

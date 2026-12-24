@@ -70,4 +70,13 @@ internal static class Diagnostics
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor LibraryTwice = new(
+        "TU0009",
+        "The library is referenced twice",
+        "TypedUnits.Unit is in more than one reference ({0}), so no unit is checked. Keep one of them.",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
 }

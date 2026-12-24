@@ -80,6 +80,21 @@ internal static partial class Analysis
     public static Task<ImmutableArray<Diagnostic>> DiagnoseProgramAsync(string source) =>
         DiagnoseAsync([("Program.cs", source)], [], OutputKind.ConsoleApplication);
 
+    /// <summary>What the analyzer says about a source that sees the library only in the given references.</summary>
+    public static Task<ImmutableArray<Diagnostic>> DiagnoseWithoutLibraryAsync(string source, params MetadataReference[] libraries)
+    {
+        var path = typeof(Unit).Assembly.Location;
+        var others = References.Where(reference => reference.Display != path).Concat(libraries);
+        var compilation = CSharpCompilation.Create(
+            "Tested",
+            [CSharpSyntaxTree.ParseText(source, path: "Test.cs", cancellationToken: TestContext.Current.CancellationToken)],
+            others,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        return compilation.WithAnalyzers([new UnitsAnalyzer()]).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+    }
+
     /// <summary>How many passes over the members of the source the analyzer needed, and how long it ran.</summary>
     public static async Task<(int Passes, TimeSpan Time)> MeasureAsync(string source)
     {

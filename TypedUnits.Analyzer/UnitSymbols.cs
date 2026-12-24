@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 
@@ -20,14 +21,16 @@ internal sealed class UnitSymbols
     {
         _compilation = compilation;
         _unit = unit;
-        _inRange = compilation.GetTypeByMetadataName("TypedUnits.InRangeAttribute");
-        _exact = compilation.GetTypeByMetadataName("TypedUnits.ExactAttribute");
-        _per = compilation.GetTypeByMetadataName("TypedUnits.Per`2");
-        _times = compilation.GetTypeByMetadataName("TypedUnits.Times`2");
-        _plain = compilation.GetTypeByMetadataName("TypedUnits.Plain");
-        Same = compilation.GetTypeByMetadataName("TypedUnits.Same");
-        StrictUnits = compilation.GetTypeByMetadataName("TypedUnits.StrictUnitsAttribute");
-        Extensions = compilation.GetTypeByMetadataName("TypedUnits.UnitExtensions");
+        // Of the assembly of the Unit that was found: another reference may hold a type of the same name.
+        var library = unit.ContainingAssembly;
+        _inRange = library.GetTypeByMetadataName("TypedUnits.InRangeAttribute");
+        _exact = library.GetTypeByMetadataName("TypedUnits.ExactAttribute");
+        _per = library.GetTypeByMetadataName("TypedUnits.Per`2");
+        _times = library.GetTypeByMetadataName("TypedUnits.Times`2");
+        _plain = library.GetTypeByMetadataName("TypedUnits.Plain");
+        Same = library.GetTypeByMetadataName("TypedUnits.Same");
+        StrictUnits = library.GetTypeByMetadataName("TypedUnits.StrictUnitsAttribute");
+        Extensions = library.GetTypeByMetadataName("TypedUnits.UnitExtensions");
     }
 
     public INamedTypeSymbol? Same { get; }
@@ -36,9 +39,28 @@ internal sealed class UnitSymbols
 
     public INamedTypeSymbol? StrictUnits { get; }
 
-    public static UnitSymbols? Find(Compilation compilation)
+    /// <summary>
+    /// The library of the compilation, or null where no unit can be checked: without it, or with it in more than one
+    /// reference, whose names are then given.
+    /// </summary>
+    public static UnitSymbols? Find(Compilation compilation, out ImmutableArray<string> twice)
     {
-        var unit = compilation.GetTypeByMetadataName("TypedUnits.Unit");
+        const string name = "TypedUnits.Unit";
+        twice = [];
+        var unit = compilation.GetTypeByMetadataName(name);
+        if (unit is null)
+        {
+            // It gives none as well where more than one reference has the type.
+            var all = compilation.GetTypesByMetadataName(name);
+            if (all.Length > 1)
+            {
+                twice = all.Select(type => type.ContainingAssembly.Name).OrderBy(assembly => assembly, StringComparer.Ordinal).ToImmutableArray();
+                return null;
+            }
+
+            unit = all.FirstOrDefault();
+        }
+
         return unit is null ? null : new UnitSymbols(compilation, unit);
     }
 

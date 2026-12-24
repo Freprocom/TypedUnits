@@ -1,3 +1,5 @@
+using System.Globalization;
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 namespace TypedUnits.Tests;
@@ -122,4 +124,36 @@ public sealed class LibraryTests
             }
         }
         """);
+
+    [Fact]
+    public async Task TheLibraryInTwoReferencesIsReported()
+    {
+        const string library = "namespace TypedUnits; public abstract class Unit;";
+
+        var diagnostic = Assert.Single(await Analysis.DiagnoseWithoutLibraryAsync(
+            "class C;", Analysis.Library("LibraryB", library), Analysis.Library("LibraryA", library)));
+
+        Assert.Equal("TU0009", diagnostic.Id);
+        Assert.Equal(Location.None, diagnostic.Location);
+        Assert.Equal(
+            "TypedUnits.Unit is in more than one reference (LibraryA, LibraryB), so no unit is checked. Keep one of them.",
+            diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task WithoutTheLibraryNothingIsSaid() =>
+        Assert.Empty(await Analysis.DiagnoseWithoutLibraryAsync("class C;"));
+
+    [Fact]
+    public Task TheOtherTypesAreTakenFromWhereUnitIs() => Analysis.CheckAsync(
+        """
+        class C
+        {
+            void M([Second] double s, [Metre] double m)
+            {
+                m = s.As<Metre>(); // TU0005
+            }
+        }
+        """,
+        Analysis.Library("Other", "namespace TypedUnits; public static class UnitExtensions;"));
 }
