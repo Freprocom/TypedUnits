@@ -20,8 +20,11 @@ internal sealed class UnitProduct
 
     public bool IsEmpty => _exponents.IsEmpty;
 
-    /// <summary>The units it is a product of, whatever their powers.</summary>
-    public IEnumerable<ITypeSymbol> Atoms => _exponents.Keys;
+    /// <summary>The units it is a product of, those above the line first, as a message writes them.</summary>
+    public IEnumerable<ITypeSymbol> Atoms => _exponents
+        .OrderBy(factor => factor.Value < 0)
+        .ThenBy(factor => factor.Key.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), StringComparer.Ordinal)
+        .Select(factor => factor.Key);
 
     public static UnitProduct Atom(ITypeSymbol unit) => new(Empty._exponents.Add(unit, FirstPower));
 

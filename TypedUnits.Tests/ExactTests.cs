@@ -180,6 +180,20 @@ public sealed class ExactTests
     }
 
     [Fact]
+    public async Task OfTwoExactUnitsTheOneAboveTheLineIsNamed()
+    {
+        var diagnostic = Assert.Single(await Analysis.DiagnoseAsync("""
+            [Exact] sealed class Usd : Unit;
+            [Exact] sealed class Share : Unit;
+            record Order([Per<Usd, Share>] double Price);
+            """));
+
+        Assert.Equal(
+            "parameter 'Price' is Usd/Share in a double, but Usd is exact (Test.cs:1). Use decimal or an integer.",
+            diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public Task AnExactUnitOfAnotherAssembly() => Analysis.CheckAsync(
         """
         class C

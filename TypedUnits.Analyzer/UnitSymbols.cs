@@ -88,7 +88,6 @@ internal sealed class UnitSymbols
         value.Kind == UnitKind.Grouped
             ? value.Parts.OrderBy(part => part.Key, StringComparer.Ordinal).Select(part => ExactIn(part.Value)).FirstOrDefault(exact => exact is not null)
             : value.Exact ?? value.Unit.Atoms
-                .OrderBy(atom => atom.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), StringComparer.Ordinal)
                 .Select(ExactClass)
                 .FirstOrDefault(exact => exact is not null);
 
