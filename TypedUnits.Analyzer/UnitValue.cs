@@ -86,14 +86,14 @@ internal sealed class UnitValue
             : Known(Unit.Multiply(other.Unit, power), Origins.Concat(other.Origins).Distinct().ToImmutableArray());
     }
 
-    public UnitValue SquareRoot()
+    public UnitValue Root(int degree)
     {
         if (!IsKnown)
         {
             return this;
         }
 
-        var half = Unit.Halve();
-        return half is null ? Plain : Known(half, Origins);
+        var root = Unit.Root(degree);
+        return root is null ? Plain : Known(root, Origins);
     }
 }

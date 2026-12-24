@@ -44,6 +44,13 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
         if (parameter.RefKind is RefKind.Out or RefKind.Ref)
         {
+            // What a method's own type parameter is passed by reference is one of its sources, and takes its unit.
+            if (declared is null && TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type)
+                is { TypeParameterKind: TypeParameterKind.Method })
+            {
+                return value;
+            }
+
             WriteBack(argument, Target(argument, unit ?? UnitValue.Plain, name, declared));
         }
         else if (unit is not null)
@@ -143,7 +150,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     public UnitValue Delegate(IDelegateCreationOperation creation) => creation.Target switch
     {
         IAnonymousFunctionOperation lambda => member.ValueOf(lambda),
-        IMethodReferenceOperation reference => member.Declared.OfReturn(reference.Method) ?? UnitValue.Plain,
+        IMethodReferenceOperation reference => generics.MethodGroup(creation, reference.Method),
         _ => UnitValue.Plain,
     };
 

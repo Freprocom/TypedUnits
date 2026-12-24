@@ -60,6 +60,57 @@ internal sealed class GenericRules(MemberState member)
     }
 
     /// <summary>
+    /// What a method passed by name gives back: what a call with the arguments that the delegate will get would.
+    /// </summary>
+    public UnitValue MethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
+    {
+        var declared = member.Declared.OfReturn(method);
+        if (creation.Parent is not IArgumentOperation argument || GenericCall.Of(argument.Parent) is not { } call
+            || argument.Parameter is not { } taking
+            || TypeParameters.DelegateOf(taking.OriginalDefinition.Type) is not { } original
+            || TypeParameters.DelegateOf(taking.Type) is not { } used)
+        {
+            return declared ?? UnitValue.Plain;
+        }
+
+        var index = call.Arguments.IndexOf(argument);
+        var passed = new Operand[used.Parameters.Length];
+        member.Checks.Quietly(() =>
+        {
+            for (var i = 0; i < passed.Length; i++)
+            {
+                var type = TypeParameters.Described(original.Parameters[i].Type, used.Parameters[i].Type);
+                passed[i] = new Operand(type is null ? UnitValue.Plain : UnitOf(type, call, index), creation);
+            }
+        });
+        foreach (var (value, parameter) in passed.Zip(method.Parameters, (value, parameter) => (value, parameter)))
+        {
+            if (member.Declared.Of(parameter) is { } unit)
+            {
+                member.Checks.Require(value, Operand.Declared(unit, creation, "parameter '" + parameter.Name + "'"), creation);
+            }
+        }
+
+        return declared ?? NumberRules.Math(method, passed, member) ?? OfMethodArguments(method, passed) ?? UnitValue.Plain;
+    }
+
+    /// <summary>A generic method gives back what it is given of its result's type parameter.</summary>
+    private UnitValue? OfMethodArguments(IMethodSymbol method, Operand[] passed)
+    {
+        var original = method.OriginalDefinition;
+        var result = TypeParameters.Described(original.ReturnType, method.ReturnType);
+        if (result is not { TypeParameterKind: TypeParameterKind.Method })
+        {
+            return null;
+        }
+
+        return member.Checks.Unify(passed
+            .Where((_, i) => SymbolEqualityComparer.Default.Equals(
+                TypeParameters.Described(original.Parameters[i].Type, method.Parameters[i].Type), result))
+            .ToArray());
+    }
+
+    /// <summary>
     /// Holds the arguments of each type parameter against each other. Returns the unit of the call's result, or null
     /// where the result isn't of a type parameter.
     /// </summary>
@@ -72,6 +123,7 @@ internal sealed class GenericRules(MemberState member)
         }
 
         OfferLate(call, units);
+        OfferByReference(call, units);
         if (units.Values.Any(unit => unit.Kind == UnitKind.Failed))
         {
             return UnitValue.Failed;
@@ -104,6 +156,21 @@ internal sealed class GenericRules(MemberState member)
                 {
                     member.Locals.Offer(parameter, unit);
                 }
+            }
+        }
+    }
+
+    /// <summary>A local passed by reference as a type parameter takes that parameter's unit.</summary>
+    private void OfferByReference(GenericCall call, Dictionary<ITypeParameterSymbol, UnitValue> units)
+    {
+        foreach (var argument in call.Arguments)
+        {
+            if (argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out } parameter && member.Declared.Of(parameter) is null
+                && TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type) is { } type
+                && units.TryGetValue(type, out var unit))
+            {
+                var target = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
+                member.Offer(target, unit);
             }
         }
     }

@@ -23,6 +23,11 @@ internal static class TypeParameters
                 case (IArrayTypeSymbol array, IArrayTypeSymbol used):
                     (original, constructed) = (array.ElementType, used.ElementType);
                     break;
+                // A collection nested in a generic type, as the values of a dictionary, says what it holds by what it lists.
+                case (INamedTypeSymbol named, INamedTypeSymbol { IsGenericType: true, TypeArguments.IsEmpty: true } used)
+                    when ElementOf(named) is { } listed && ElementOf(used) is { } element && Numbers.CanHold(element):
+                    (original, constructed) = (listed, element);
+                    break;
                 case (INamedTypeSymbol { TypeKind: not TypeKind.Delegate } named, INamedTypeSymbol used):
                     var last = used.TypeArguments.ToList().FindLastIndex(Numbers.CanHold);
                     if (last < 0)
@@ -37,6 +42,17 @@ internal static class TypeParameters
             }
         }
     }
+
+    /// <summary>What a type lists when it is enumerated, if it can be.</summary>
+    public static ITypeSymbol? ElementOf(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol array => array.ElementType,
+        INamedTypeSymbol named => named.AllInterfaces.Append(named)
+            .Where(listing => listing.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+            .Select(listing => listing.TypeArguments.First())
+            .FirstOrDefault(),
+        _ => null,
+    };
 
     /// <summary>The type parameter of a generic type that stands for its numbers.</summary>
     public static ITypeParameterSymbol? Described(INamedTypeSymbol type) => Described(type.OriginalDefinition, type);

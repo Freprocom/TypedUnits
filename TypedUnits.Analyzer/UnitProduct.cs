@@ -34,10 +34,10 @@ internal sealed class UnitProduct
         return new UnitProduct(exponents);
     }
 
-    /// <summary>The square root, if every exponent is even.</summary>
-    public UnitProduct? Halve() =>
-        _exponents.Values.All(exponent => exponent % 2 == 0)
-            ? new UnitProduct(_exponents.Aggregate(_exponents, (halved, factor) => halved.SetItem(factor.Key, factor.Value / 2)))
+    /// <summary>The root of this degree, if the degree divides every exponent.</summary>
+    public UnitProduct? Root(int degree) =>
+        _exponents.Values.All(exponent => exponent % degree == 0)
+            ? new UnitProduct(_exponents.Aggregate(_exponents, (root, factor) => root.SetItem(factor.Key, factor.Value / degree)))
             : null;
 
     public bool SameAs(UnitProduct other) =>

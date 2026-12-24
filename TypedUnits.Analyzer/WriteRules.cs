@@ -26,9 +26,11 @@ internal sealed class WriteRules(MemberState member)
         return UnitValue.Plain;
     }
 
-    public UnitValue Assignment(ISimpleAssignmentOperation assignment) => Write(assignment.Target, assignment.Value);
+    public UnitValue Assignment(ISimpleAssignmentOperation assignment) =>
+        Write(assignment.Target, member.OperandOf(assignment.Value));
 
-    public UnitValue CoalesceAssignment(ICoalesceAssignmentOperation assignment) => Write(assignment.Target, assignment.Value);
+    public UnitValue CoalesceAssignment(ICoalesceAssignmentOperation assignment) =>
+        Write(assignment.Target, member.OperandOf(assignment.Value));
 
     public UnitValue Compound(ICompoundAssignmentOperation assignment)
     {
@@ -56,11 +58,18 @@ internal sealed class WriteRules(MemberState member)
 
     public UnitValue Deconstruction(IDeconstructionAssignmentOperation assignment)
     {
-        var pairs = new Stack<(IOperation Target, IOperation Value)>();
-        pairs.Push((assignment.Target, assignment.Value));
+        Deconstruct(assignment.Target, member.OperandOf(assignment.Value), OperationTree.WithoutConversions(assignment.Value).Type);
+        return UnitValue.Plain;
+    }
+
+    /// <summary>Writes to each target of a tuple its part of the value: an element of a tuple, or of a key and value.</summary>
+    private void Deconstruct(IOperation first, Operand whole, ITypeSymbol? type)
+    {
+        var pairs = new Stack<(IOperation Target, Operand Value, ITypeSymbol? Type)>();
+        pairs.Push((first, whole, type));
         while (pairs.Count > 0)
         {
-            var (target, value) = pairs.Pop();
+            var (target, value, valueType) = pairs.Pop();
             if (target is IDeclarationExpressionOperation declaration)
             {
                 target = declaration.Expression;
@@ -69,17 +78,32 @@ internal sealed class WriteRules(MemberState member)
             if (target is not ITupleOperation targets)
             {
                 Write(target, value);
+                continue;
             }
-            else if (OperationTree.WithoutConversions(value) is ITupleOperation values)
+
+            var source = OperationTree.WithoutConversions(value.Operation);
+            var parts = source is ITupleOperation tuple
+                ? tuple.Elements.Select(element => (member.OperandOf(element), element.Type)).ToArray()
+                : PartsOfPair(value, valueType);
+            for (var i = parts.Length - 1; i >= 0; i--)
             {
-                for (var i = targets.Elements.Length - 1; i >= 0; i--)
-                {
-                    pairs.Push((targets.Elements[i], values.Elements[i]));
-                }
+                pairs.Push((targets.Elements[i], parts[i].Item1, parts[i].Item2));
             }
         }
+    }
 
-        return UnitValue.Plain;
+    /// <summary>The unit of a key and value pair is that of the one its numbers are in; the other has none.</summary>
+    private static (Operand, ITypeSymbol?)[] PartsOfPair(Operand pair, ITypeSymbol? type)
+    {
+        if (type is not INamedTypeSymbol { Name: "KeyValuePair", IsGenericType: true } named
+            || TypeParameters.Described(named) is not { } described)
+        {
+            return [];
+        }
+
+        return named.TypeArguments
+            .Select((part, i) => (new Operand(i == described.Ordinal ? pair.Value : UnitValue.Plain, pair.Operation), (ITypeSymbol?)part))
+            .ToArray();
     }
 
     public UnitValue Initializer(ISymbolInitializerOperation initializer, IEnumerable<ISymbol> targets, string kind)
@@ -143,7 +167,10 @@ internal sealed class WriteRules(MemberState member)
         }
         else
         {
-            Offer(loop.LoopControlVariable, elements);
+            Deconstruct(
+                loop.LoopControlVariable,
+                new Operand(elements, collection),
+                collection.Type is { } listing ? TypeParameters.ElementOf(listing) : null);
         }
 
         return UnitValue.Plain;
@@ -202,11 +229,11 @@ internal sealed class WriteRules(MemberState member)
     private (string Name, UnitValue? Unit) OfProperty(IPropertySymbol property) =>
         ("property '" + property.Name + "'", member.Declared.Of(property));
 
-    private UnitValue Write(IOperation target, IOperation value)
+    private UnitValue Write(IOperation target, Operand value)
     {
-        Offer(target, member.ValueOf(value));
+        Offer(target, value.Value);
         var held = member.OperandOf(target);
-        var fits = member.Checks.Require(member.OperandOf(value), held, value);
+        var fits = member.Checks.Require(value, held, value.Operation);
         return fits ? held.Value : UnitValue.Failed;
     }
 
