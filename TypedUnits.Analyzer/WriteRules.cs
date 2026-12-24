@@ -217,16 +217,18 @@ internal sealed class WriteRules(MemberState member)
             target = declaration.Expression;
         }
 
-        switch (target)
-        {
-            case ILocalReferenceOperation local:
-                member.Locals.Offer(local.Local, value);
-                break;
-            case IParameterReferenceOperation parameter:
-                member.Locals.Offer(parameter.Parameter, value);
-                break;
-        }
+        // A write to an element is a write to what the container holds.
+        member.Offer(Container(target) ?? target, value);
     }
+
+    private static IOperation? Container(IOperation target) => target switch
+    {
+        IArrayElementReferenceOperation element => element.ArrayReference,
+        IImplicitIndexerReferenceOperation element => element.Instance,
+        IPropertyReferenceOperation { Property: { IsIndexer: true } property } element
+            when TypeParameters.IsOfReceiver(property.OriginalDefinition.Type, property.Type, property.ContainingType) => element.Instance,
+        _ => null,
+    };
 
     /// <summary><c>*=</c> and <c>/=</c> keep the target, so they take only a factor without a unit.</summary>
     private UnitValue Scale(Operand target, Operand value)

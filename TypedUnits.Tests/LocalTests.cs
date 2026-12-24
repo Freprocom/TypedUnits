@@ -137,7 +137,7 @@ public sealed class LocalTests
                 s = spread[0]; // TU0001
                 var empty = new double[3];
                 empty[0] = m;
-                s = empty[0]; // TU0002
+                s = empty[0]; // TU0001
             }
         }
         """);

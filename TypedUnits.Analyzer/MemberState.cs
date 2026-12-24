@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace TypedUnits.Analyzer;
 
@@ -40,6 +41,20 @@ internal sealed class MemberState(
         }
 
         operands.Add(returned);
+    }
+
+    /// <summary>Gives a value to the target of a write, if that is something that takes its unit from writes.</summary>
+    public void Offer(IOperation target, UnitValue value)
+    {
+        switch (target)
+        {
+            case ILocalReferenceOperation local:
+                Locals.Offer(local.Local, value);
+                break;
+            case IParameterReferenceOperation parameter:
+                Locals.Offer(parameter.Parameter, value);
+                break;
+        }
     }
 
     public IReadOnlyList<Operand> ReturnsOf(IOperation lambda) =>

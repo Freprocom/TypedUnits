@@ -15,7 +15,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     public UnitValue Argument(IArgumentOperation argument)
     {
         var value = member.ValueOf(argument.Value);
-        if (argument.Parameter is not { } parameter)
+        if (argument.Parameter is not { } parameter || IsAtomic(argument.Parent))
         {
             return value;
         }
@@ -31,6 +31,15 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             && TypeParameters.IsOfReceiver(parameter.OriginalDefinition.Type, parameter.Type, parameter.ContainingType))
         {
             (unit, name) = (member.ValueOf(receiver), Operand.Quoted(receiver));
+
+            // What is passed as the receiver's type parameter goes into the receiver.
+            if (parameter.RefKind != RefKind.Out)
+            {
+                foreach (var passed in Passed(argument))
+                {
+                    member.Offer(receiver, member.ValueOf(passed));
+                }
+            }
         }
 
         if (parameter.RefKind is RefKind.Out or RefKind.Ref)
@@ -54,6 +63,11 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         if (SymbolEqualityComparer.Default.Equals(method.ContainingType, member.Symbols.Extensions) && method.Name == "As")
         {
             return Given(invocation);
+        }
+
+        if (IsAtomic(invocation))
+        {
+            return Atomic(invocation);
         }
 
         if (method.Parameters.Any(IsSameParameter))
@@ -192,6 +206,32 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         return given;
+    }
+
+    private static bool IsAtomic(IOperation? operation) =>
+        operation is IInvocationOperation { TargetMethod: { Name: "Add" or "Increment" or "Decrement" or "Exchange" or "CompareExchange" or "Read" or "Write" } method }
+        && method.ContainingType.ToDisplayString() is "System.Threading.Interlocked" or "System.Threading.Volatile";
+
+    /// <summary>
+    /// The numbers of an atomic operation must fit each other, and nothing else is asked of them. A local passed by
+    /// reference takes its unit from the others.
+    /// </summary>
+    private UnitValue Atomic(IInvocationOperation invocation)
+    {
+        var numbers = invocation.Arguments
+            .Where(argument => argument.Parameter is { } parameter && Numbers.IsNumber(parameter.Type))
+            .ToArray();
+        foreach (var target in numbers.Where(argument => argument.Parameter?.RefKind == RefKind.Ref))
+        {
+            foreach (var other in numbers.Where(other => other != target))
+            {
+                member.Offer(target.Value, member.ValueOf(other.Value));
+            }
+        }
+
+        return numbers.Length == 0
+            ? UnitValue.Plain
+            : member.Checks.Unify(numbers.Select(argument => member.OperandOf(argument.Value)).ToArray());
     }
 
     private bool IsSameParameter(IParameterSymbol parameter) =>
