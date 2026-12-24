@@ -15,6 +15,26 @@ internal static class DeclarationBases
         _ => null,
     };
 
+    /// <summary>The interface members that this member, or one that it overrides, implements.</summary>
+    public static IEnumerable<ISymbol> Contracts(ISymbol member)
+    {
+        for (ISymbol? current = member; current is not null; current = Overridden(current))
+        {
+            foreach (var contract in Implemented(current))
+            {
+                yield return contract;
+            }
+        }
+    }
+
+    /// <summary>The property that a parameter of a record's primary constructor declares, if it declares one.</summary>
+    public static IPropertySymbol? Positional(IParameterSymbol parameter) =>
+        parameter.ContainingType is { IsRecord: true } type
+            ? type.GetMembers(parameter.Name)
+                .OfType<IPropertySymbol>()
+                .FirstOrDefault(property => property.Locations.SequenceEqual(parameter.Locations))
+            : null;
+
     /// <summary>The interface members that this member implements, explicitly or not.</summary>
     public static IEnumerable<ISymbol> Implemented(ISymbol member)
     {

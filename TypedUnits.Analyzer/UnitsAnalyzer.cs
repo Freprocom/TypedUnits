@@ -40,6 +40,7 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
                 block => Interlocked.Add(ref _passes, new MemberAnalysis(block, symbols, declared, relabels).Run()));
             start.RegisterCompilationEndAction(relabels.ReportUnused);
             StrictRules.Register(start, symbols, declared);
+            RedeclarationRules.Register(start, declared);
         });
     }
 }

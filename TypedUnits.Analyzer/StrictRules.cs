@@ -144,10 +144,7 @@ internal sealed class StrictRules
         var visible = IsVisible(constructor);
         foreach (var parameter in constructor.Parameters)
         {
-            var property = constructor.ContainingType.GetMembers(parameter.Name)
-                .OfType<IPropertySymbol>()
-                .FirstOrDefault(declared => declared.Locations.SequenceEqual(parameter.Locations));
-            ISymbol? boundary = visible ? parameter : property;
+            ISymbol? boundary = visible ? parameter : DeclarationBases.Positional(parameter);
             if (boundary is not null && _declared.Of(boundary) is null)
             {
                 Require(context, parameter.Type, parameter, "parameter '" + parameter.Name + "'");

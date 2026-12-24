@@ -36,16 +36,27 @@ internal sealed class DeclaredUnits
     {
         for (var current = property; current is not null; current = current.OverriddenProperty)
         {
-            var unit = FromAttributes(current, current.GetAttributes(), "property '" + Qualified(current) + "'")
-                ?? FromRecordParameter(current);
-            if (unit is not null)
+            if (Own(current) is { } unit)
             {
                 return unit;
             }
         }
 
-        return null;
+        return DeclarationBases.Contracts(property).Select(Of).FirstOrDefault(unit => unit is not null);
     }
+
+    /// <summary>The unit that a property's own declaration gives it.</summary>
+    public UnitValue? Own(IPropertySymbol property) =>
+        FromAttributes(property, property.GetAttributes(), "property '" + Qualified(property) + "'")
+        ?? FromRecordParameter(property);
+
+    /// <summary>The unit that a parameter's own declaration gives it.</summary>
+    public UnitValue? Own(IParameterSymbol parameter) =>
+        FromAttributes(parameter, parameter.GetAttributes(), "parameter '" + parameter.Name + "'");
+
+    /// <summary>The unit that a method's own declaration gives to what it returns.</summary>
+    public UnitValue? OwnReturn(IMethodSymbol method) =>
+        FromAttributes(method, method.GetReturnTypeAttributes(), "return value of '" + method.Name + "'");
 
     private UnitValue? FromRecordParameter(IPropertySymbol property)
     {
@@ -74,8 +85,7 @@ internal sealed class DeclaredUnits
         var current = parameter;
         while (current is not null)
         {
-            var unit = FromAttributes(current, current.GetAttributes(), "parameter '" + current.Name + "'");
-            if (unit is not null)
+            if (Own(current) is { } unit)
             {
                 return unit;
             }
@@ -83,7 +93,21 @@ internal sealed class DeclaredUnits
             current = Overridden(current);
         }
 
-        return null;
+        // A record's positional parameter has what its property takes from what that overrides or implements. A unit
+        // written on the property alone is the property's.
+        if (DeclarationBases.Positional(parameter) is { } declaredBy && Own(declaredBy) is null)
+        {
+            return Of(declaredBy);
+        }
+
+        return DeclarationBases.Contracts(parameter.ContainingSymbol)
+            .Select(contract => contract switch
+            {
+                IMethodSymbol method => Of(method.Parameters[parameter.Ordinal]),
+                IPropertySymbol indexer => Of(indexer.Parameters[parameter.Ordinal]),
+                _ => null,
+            })
+            .FirstOrDefault(unit => unit is not null);
     }
 
     private static IParameterSymbol? Overridden(IParameterSymbol parameter) => parameter.ContainingSymbol switch
@@ -102,14 +126,16 @@ internal sealed class DeclaredUnits
 
         for (var current = method; current is not null; current = current.OverriddenMethod)
         {
-            var unit = FromAttributes(current, current.GetReturnTypeAttributes(), "return value of '" + current.Name + "'");
-            if (unit is not null)
+            if (OwnReturn(current) is { } unit)
             {
                 return unit;
             }
         }
 
-        return null;
+        return DeclarationBases.Contracts(method)
+            .OfType<IMethodSymbol>()
+            .Select(OfReturn)
+            .FirstOrDefault(unit => unit is not null);
     }
 
     private UnitValue? FromAttributes(ISymbol symbol, System.Collections.Immutable.ImmutableArray<AttributeData> attributes, string description)

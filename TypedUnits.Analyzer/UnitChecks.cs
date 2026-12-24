@@ -145,6 +145,18 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         unit,
         Diagnostics.HowToExplain);
 
+    /// <summary>A member's own unit that isn't the one of a declaration it overrides or implements.</summary>
+    public static Diagnostic Redeclared(Location name, UnitValue own, UnitValue inherited) => Diagnostic.Create(
+        Diagnostics.DifferentUnits,
+        name,
+        own.Origins.Concat(inherited.Origins).Select(origin => origin.Location).OfType<Location>().Distinct(),
+        own.Origins[0].Description,
+        own.UnitName,
+        own.Origins[0].Place,
+        inherited.Origins[0].Description,
+        inherited.UnitName,
+        inherited.Origins[0].Place);
+
     /// <summary>Where the unit of an operand was declared. An operand named as its declaration is not named again.</summary>
     private static string Declarations(Operand operand)
     {
