@@ -118,6 +118,11 @@ internal sealed class WriteRules(MemberState member)
             return UnitValue.Plain;
         }
 
+        if (OperationTree.Ancestor<IOperation>(returned, IsFunction) is IAnonymousFunctionOperation lambda)
+        {
+            member.AddReturn(lambda, member.OperandOf(value));
+        }
+
         var (name, unit) = Returning(returned);
         if (unit is not null)
         {
@@ -175,15 +180,11 @@ internal sealed class WriteRules(MemberState member)
         }
     }
 
+    private static bool IsFunction(IOperation operation) => operation is IAnonymousFunctionOperation or ILocalFunctionOperation;
+
     private (string Name, UnitValue? Unit) Returning(IReturnOperation returned)
     {
-        var current = returned.Parent;
-        while (current is not null and not IAnonymousFunctionOperation and not ILocalFunctionOperation)
-        {
-            current = current.Parent;
-        }
-
-        var symbol = current switch
+        var symbol = OperationTree.Ancestor<IOperation>(returned, IsFunction) switch
         {
             IAnonymousFunctionOperation lambda => lambda.Symbol,
             ILocalFunctionOperation function => function.Symbol,
@@ -216,9 +217,14 @@ internal sealed class WriteRules(MemberState member)
             target = declaration.Expression;
         }
 
-        if (target is ILocalReferenceOperation reference)
+        switch (target)
         {
-            member.Locals.Offer(reference.Local, value);
+            case ILocalReferenceOperation local:
+                member.Locals.Offer(local.Local, value);
+                break;
+            case IParameterReferenceOperation parameter:
+                member.Locals.Offer(parameter.Parameter, value);
+                break;
         }
     }
 

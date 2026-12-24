@@ -15,20 +15,21 @@ internal sealed class MemberAnalysis
     private readonly Dictionary<IOperation, UnitValue> _values = [];
     private readonly LocalUnits _locals = new();
     private readonly UnitChecks _checks;
+    private readonly MemberState _member;
     private readonly OperationValues _evaluation;
 
     public MemberAnalysis(OperationBlockAnalysisContext context, UnitSymbols symbols, DeclaredUnits declared)
     {
         _context = context;
         _checks = new UnitChecks(context.ReportDiagnostic);
-        var member = new MemberState(symbols, declared, _values, _locals, _checks, context.OwningSymbol);
-        _evaluation = new OperationValues(member);
+        _member = new MemberState(symbols, declared, _values, _locals, _checks, context.OwningSymbol);
+        _evaluation = new OperationValues(_member);
     }
 
     public int Run()
     {
-        var operations = OperationTree.PostOrder(_context.OperationBlocks);
-        foreach (var operation in operations)
+        var steps = OperationTree.Steps(_context.OperationBlocks);
+        foreach (var (operation, _) in steps)
         {
             AddLocal(operation);
         }
@@ -36,29 +37,42 @@ internal sealed class MemberAnalysis
         var passes = 0;
         do
         {
-            Evaluate(operations);
+            Evaluate(steps);
             passes++;
         }
         while (_locals.EndPass());
 
         _checks.Reporting = true;
-        Evaluate(operations);
+        Evaluate(steps);
         return passes + 1;
     }
 
-    private void Evaluate(List<IOperation> operations)
+    private void Evaluate(List<(IOperation Operation, bool Entering)> steps)
     {
-        _values.Clear();
-        _locals.BeginPass();
-        foreach (var operation in operations)
+        _member.BeginPass();
+        foreach (var (operation, entering) in steps)
         {
             _context.CancellationToken.ThrowIfCancellationRequested();
-            _values[operation] = _evaluation.Evaluate(operation);
+            if (entering)
+            {
+                _evaluation.Enter((IAnonymousFunctionOperation)operation);
+            }
+            else
+            {
+                _values[operation] = _evaluation.Evaluate(operation);
+            }
         }
     }
 
     private void AddLocal(IOperation operation)
     {
+        // A lambda parameter without a declared unit takes one like a local.
+        if (operation is IParameterReferenceOperation { Parameter: { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } } parameter }
+            && _member.Declared.Of(parameter) is null)
+        {
+            _locals.Add(parameter, parameter.Type, staysConstant: true);
+        }
+
         var local = operation switch
         {
             IVariableDeclaratorOperation declarator => declarator.Symbol,

@@ -102,7 +102,7 @@ public sealed class CallTests
                 s = l.Sum(); // TU0001
                 s = l.Where(x => true).First(); // TU0001
                 s = l.ToList()[0]; // TU0001
-                s = l.Sum(x => x); // TU0002
+                s = l.Sum(x => x); // TU0001
             }
         }
         """);

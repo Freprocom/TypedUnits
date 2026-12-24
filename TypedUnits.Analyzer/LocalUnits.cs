@@ -17,11 +17,15 @@ internal sealed class LocalUnits
 
     public UnitValue this[ISymbol symbol] => _locals.TryGetValue(symbol, out var local) ? local.Value : UnitValue.Plain;
 
-    public void Add(ISymbol symbol, ITypeSymbol type)
+    /// <summary>
+    /// A local that is only ever given constants is plain, unless it <paramref name="staysConstant"/>: a lambda
+    /// parameter over constants is one itself.
+    /// </summary>
+    public void Add(ISymbol symbol, ITypeSymbol type, bool staysConstant = false)
     {
         if (!_locals.ContainsKey(symbol))
         {
-            var local = new Local(Numbers.CanHold(type) ? UnitValue.Pending : UnitValue.Plain);
+            var local = new Local(Numbers.CanHold(type) ? UnitValue.Pending : UnitValue.Plain, staysConstant);
             _locals.Add(symbol, local);
             _inSourceOrder.Add(local);
         }
@@ -100,11 +104,13 @@ internal sealed class LocalUnits
         }
     }
 
-    private sealed class Local(UnitValue value)
+    private sealed class Local(UnitValue value, bool staysConstant)
     {
         private int _seen;
         private bool _waiting;
         private bool _failed;
+        private bool _plain;
+        private bool _constant;
 
         public UnitValue Value { get; set; } = value;
 
@@ -123,6 +129,8 @@ internal sealed class LocalUnits
             _seen = 0;
             _waiting = false;
             _failed = false;
+            _plain = false;
+            _constant = false;
             Offered = false;
         }
 
@@ -131,10 +139,15 @@ internal sealed class LocalUnits
             _seen++;
             _waiting |= offer is UnitKind.Pending or UnitKind.Known;
             _failed |= offer == UnitKind.Failed;
+            _plain |= offer == UnitKind.Plain;
+            _constant |= offer == UnitKind.Constant;
             Offered |= offer != UnitKind.Pending;
         }
 
         // A local that was given the result of a reported mix stays quiet.
-        public void Settle() => Value = _failed ? UnitValue.Failed : UnitValue.Plain;
+        public void Settle() => Value =
+            _failed ? UnitValue.Failed
+            : staysConstant && _constant && !_plain ? UnitValue.Constant
+            : UnitValue.Plain;
     }
 }

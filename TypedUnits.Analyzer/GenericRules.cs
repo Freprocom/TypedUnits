@@ -1,0 +1,190 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace TypedUnits.Analyzer;
+
+/// <summary>A call or a creation of an object, as far as type parameters are concerned.</summary>
+internal readonly struct GenericCall(
+    IMethodSymbol method,
+    ImmutableArray<IArgumentOperation> arguments,
+    IOperation? receiver,
+    IObjectCreationOperation? creation)
+{
+    public IMethodSymbol Method { get; } = method;
+
+    public ImmutableArray<IArgumentOperation> Arguments { get; } = arguments;
+
+    public IOperation? Receiver { get; } = receiver;
+
+    public IObjectCreationOperation? Creation { get; } = creation;
+
+    /// <summary>The type parameters that the arguments decide: the method's own, or those of the type being made.</summary>
+    public ImmutableArray<ITypeParameterSymbol> Parameters =>
+        Creation is null ? Method.OriginalDefinition.TypeParameters : Method.ContainingType.OriginalDefinition.TypeParameters;
+
+    public static GenericCall? Of(IOperation? operation) => operation switch
+    {
+        IInvocationOperation invocation => new(invocation.TargetMethod, invocation.Arguments, invocation.Instance, null),
+        IObjectCreationOperation { Constructor: { } constructor } creation => new(constructor, creation.Arguments, null, creation),
+        _ => null,
+    };
+}
+
+/// <summary>
+/// The unit of each type parameter of a call: what the arguments of that type have in common, the results of lambdas
+/// among them. A lambda's parameters take the unit of their type parameter.
+/// </summary>
+internal sealed class GenericRules(MemberState member)
+{
+    /// <summary>
+    /// Gives a lambda's parameters their units before its body is evaluated, from what was evaluated before it. Waiting
+    /// for the whole call would cost a pass for every lambda that depends on another.
+    /// </summary>
+    public void Enter(IAnonymousFunctionOperation lambda)
+    {
+        if (lambda.Parent is { } creation && OperationTree.Ancestor<IArgumentOperation>(creation) is { } argument
+            && GenericCall.Of(argument.Parent) is { } call)
+        {
+            var index = call.Arguments.IndexOf(argument);
+            member.Checks.Quietly(() =>
+            {
+                foreach (var (parameter, type) in LambdaParameters(argument, lambda))
+                {
+                    member.Locals.Offer(parameter, UnitOf(type, call, index));
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// Holds the arguments of each type parameter against each other. Returns the unit of the call's result, or null
+    /// where the result isn't of a type parameter.
+    /// </summary>
+    public UnitValue? Result(GenericCall call)
+    {
+        var units = new Dictionary<ITypeParameterSymbol, UnitValue>(SymbolEqualityComparer.Default);
+        foreach (var type in call.Parameters)
+        {
+            units[type] = UnitOf(type, call, call.Arguments.Length);
+        }
+
+        OfferLate(call, units);
+        if (units.Values.Any(unit => unit.Kind == UnitKind.Failed))
+        {
+            return UnitValue.Failed;
+        }
+
+        var result = call.Creation is null
+            ? TypeParameters.Described(call.Method.OriginalDefinition.ReturnType, call.Method.ReturnType)
+            : TypeParameters.Described(call.Method.ContainingType);
+        if (result is null)
+        {
+            return null;
+        }
+
+        return units.TryGetValue(result, out var own) ? own : OfReceiver(result, call);
+    }
+
+    /// <summary>A lambda that comes before an argument of its parameter's type, or returns that type, is offered it again.</summary>
+    private void OfferLate(GenericCall call, Dictionary<ITypeParameterSymbol, UnitValue> units)
+    {
+        for (var index = 0; index < call.Arguments.Length; index++)
+        {
+            if (LambdaOf(call.Arguments[index]) is not { } lambda)
+            {
+                continue;
+            }
+
+            foreach (var (parameter, type) in LambdaParameters(call.Arguments[index], lambda))
+            {
+                if (units.TryGetValue(type, out var unit) && call.Arguments.Skip(index).Any(argument => IsSource(argument, type)))
+                {
+                    member.Locals.Offer(parameter, unit);
+                }
+            }
+        }
+    }
+
+    private static IAnonymousFunctionOperation? LambdaOf(IArgumentOperation argument) =>
+        OperationTree.WithoutConversions(argument.Value) is IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda }
+            ? lambda
+            : null;
+
+    private static IEnumerable<(IParameterSymbol Parameter, ITypeParameterSymbol Type)> LambdaParameters(
+        IArgumentOperation argument,
+        IAnonymousFunctionOperation lambda)
+    {
+        if (argument.Parameter is not { } taking
+            || TypeParameters.DelegateOf(taking.OriginalDefinition.Type) is not { } original
+            || TypeParameters.DelegateOf(taking.Type) is not { } used)
+        {
+            yield break;
+        }
+
+        for (var i = 0; i < used.Parameters.Length; i++)
+        {
+            if (TypeParameters.Described(original.Parameters[i].Type, used.Parameters[i].Type) is { } type)
+            {
+                yield return (lambda.Symbol.Parameters[i], type);
+            }
+        }
+    }
+
+    /// <summary>Whether an argument is one of those that decide the unit of a type parameter.</summary>
+    private static bool IsSource(IArgumentOperation argument, ITypeParameterSymbol type)
+    {
+        if (argument.Parameter is not { } parameter)
+        {
+            return false;
+        }
+
+        var original = parameter.OriginalDefinition.Type;
+        var described = TypeParameters.DelegateOf(original) is { } declared && TypeParameters.DelegateOf(parameter.Type) is { } used
+            ? TypeParameters.Described(declared.ReturnType, used.ReturnType)
+            : TypeParameters.Described(original, parameter.Type);
+        return SymbolEqualityComparer.Default.Equals(described, type);
+    }
+
+    private UnitValue OfReceiver(ITypeParameterSymbol type, GenericCall call) =>
+        SymbolEqualityComparer.Default.Equals(type, TypeParameters.Described(call.Method.ContainingType))
+            ? member.ValueOf(call.Receiver)
+            : UnitValue.Plain;
+
+    /// <summary>The unit of a type parameter from the first <paramref name="count"/> arguments.</summary>
+    private UnitValue UnitOf(ITypeParameterSymbol type, GenericCall call, int count)
+    {
+        if (type.TypeParameterKind == TypeParameterKind.Type && call.Receiver is not null)
+        {
+            return OfReceiver(type, call);
+        }
+
+        var sources = call.Arguments.Take(count)
+            .Where(argument => IsSource(argument, type))
+            .SelectMany(Sources)
+            .Concat(Elements(call.Creation, type))
+            .ToArray();
+        return member.Checks.Unify(sources);
+    }
+
+    private IEnumerable<Operand> Sources(IArgumentOperation argument)
+    {
+        // A declared parameter is held against its argument already, so it stands for itself.
+        if (argument.Parameter is { } parameter && member.Declared.Of(parameter) is { } declared)
+        {
+            return [Operand.Declared(declared, argument.Value, "parameter '" + parameter.Name + "'")];
+        }
+
+        return CallRules.Passed(argument).Select(passed => member.OperandOf(passed));
+    }
+
+    /// <summary>What a collection initializer adds to the object being made.</summary>
+    private IEnumerable<Operand> Elements(IObjectCreationOperation? creation, ITypeParameterSymbol type) =>
+        creation?.Initializer is null
+            ? []
+            : CallRules.Added(creation.Initializer)
+                .Where(added => SymbolEqualityComparer.Default.Equals(added.Type, type))
+                .Select(added => member.OperandOf(added.Value));
+}

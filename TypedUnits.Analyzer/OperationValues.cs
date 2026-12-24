@@ -13,6 +13,7 @@ internal sealed class OperationValues
     private readonly WriteRules _writes;
     private readonly CallRules _calls;
     private readonly PatternRules _patterns;
+    private readonly GenericRules _generics;
 
     public OperationValues(MemberState member)
     {
@@ -20,9 +21,12 @@ internal sealed class OperationValues
         _references = new ReferenceRules(member);
         _operators = new OperatorRules(member);
         _writes = new WriteRules(member);
-        _calls = new CallRules(member);
+        _generics = new GenericRules(member);
+        _calls = new CallRules(member, _generics);
         _patterns = new PatternRules(member);
     }
+
+    public void Enter(IAnonymousFunctionOperation lambda) => _generics.Enter(lambda);
 
     public UnitValue Evaluate(IOperation operation) => operation switch
     {
@@ -54,6 +58,8 @@ internal sealed class OperationValues
         ICollectionExpressionOperation collection => _operators.Alternatives(collection.Elements.ToArray()),
         ISpreadOperation spread => _member.ValueOf(spread.Operand),
         IObjectCreationOperation creation => _calls.Creation(creation),
+        IAnonymousFunctionOperation lambda => _calls.Lambda(lambda),
+        IDelegateCreationOperation creation => _calls.Delegate(creation),
 
         IVariableDeclaratorOperation declarator => _writes.Declarator(declarator),
         ISimpleAssignmentOperation assignment => _writes.Assignment(assignment),

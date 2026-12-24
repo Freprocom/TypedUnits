@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace TypedUnits.Analyzer;
 
 /// <summary>Arguments, calls and object creations.</summary>
-internal sealed class CallRules(MemberState member)
+internal sealed class CallRules(MemberState member, GenericRules generics)
 {
     /// <summary>An <c>Add</c> with this many arguments adds an element; a dictionary's takes a key too.</summary>
     private const int ArgumentsOfAnElement = 1;
@@ -28,7 +28,7 @@ internal sealed class CallRules(MemberState member)
 
         var (unit, name) = (declared, "parameter '" + parameter.Name + "'");
         if (unit is null && Receiver(argument) is { } receiver
-            && ReferenceRules.IsOfTypeParameter(parameter.OriginalDefinition.Type, parameter.ContainingType, receiver))
+            && TypeParameters.IsOfReceiver(parameter.OriginalDefinition.Type, parameter.Type, parameter.ContainingType))
         {
             (unit, name) = (member.ValueOf(receiver), Operand.Quoted(receiver));
         }
@@ -61,39 +61,79 @@ internal sealed class CallRules(MemberState member)
             return SameUnit(invocation);
         }
 
+        var generic = generics.Result(new GenericCall(method, invocation.Arguments, invocation.Instance, null));
         if (NumberRules.Apply(invocation, member) is { } number)
         {
             return number;
         }
 
-        if (member.Declared.OfReturn(method) is { } declared)
-        {
-            return declared;
-        }
-
-        return ReferenceRules.IsOfTypeParameter(method.OriginalDefinition.ReturnType, method.ContainingType, invocation.Instance)
-            ? member.ValueOf(invocation.Instance)
-            : UnitValue.Plain;
+        return member.Declared.OfReturn(method) ?? generic ?? UnitValue.Plain;
     }
 
     /// <summary>
-    /// The elements of a collection initializer must fit each other. Without elements or arguments
-    /// the new object holds no number yet, like a new array.
+    /// A generic object takes the unit its type parameter gets from the arguments and elements. Of other objects, the
+    /// elements of a collection initializer must fit each other. Without elements or arguments the new object holds no
+    /// number yet, like a new array.
     /// </summary>
     public UnitValue Creation(IObjectCreationOperation creation)
     {
-        var elements = creation.Initializer?.Initializers
-            .OfType<IInvocationOperation>()
-            .Where(add => add.Arguments.Length == ArgumentsOfAnElement)
-            .Select(add => member.OperandOf(add.Arguments[0].Value))
-            .ToArray();
-        if (elements is { Length: > 0 })
+        if (GenericCall.Of(creation) is { } call && generics.Result(call) is { } generic)
+        {
+            return generic;
+        }
+
+        var elements = creation.Initializer is null
+            ? []
+            : Added(creation.Initializer).Select(added => member.OperandOf(added.Value)).ToArray();
+        if (elements.Length > 0)
         {
             return member.Checks.Unify(elements);
         }
 
         return creation.Arguments.IsEmpty ? UnitValue.Constant : UnitValue.Plain;
     }
+
+    /// <summary>
+    /// The values a collection initializer adds, each with the type parameter it is added as, if it has one: by an
+    /// <c>Add</c> call, or by an indexer as in <c>[key] = value</c>.
+    /// </summary>
+    public static IEnumerable<(IOperation Value, ITypeParameterSymbol? Type)> Added(IObjectOrCollectionInitializerOperation initializer)
+    {
+        foreach (var added in initializer.Initializers)
+        {
+            if (added is IInvocationOperation add)
+            {
+                var described = TypeParameters.Described(add.TargetMethod.ContainingType);
+                foreach (var argument in add.Arguments)
+                {
+                    var type = argument.Parameter is { } parameter
+                        ? TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type)
+                        : null;
+                    if (described is null ? add.Arguments.Length == ArgumentsOfAnElement : SymbolEqualityComparer.Default.Equals(type, described))
+                    {
+                        yield return (argument.Value, type);
+                    }
+                }
+            }
+            else if (added is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.IsIndexer: true } indexer } assignment)
+            {
+                yield return (assignment.Value, TypeParameters.Described(indexer.Property.OriginalDefinition.Type, indexer.Property.Type));
+            }
+        }
+    }
+
+    /// <summary>A lambda's value is what it returns.</summary>
+    public UnitValue Lambda(IAnonymousFunctionOperation lambda) =>
+        Numbers.CanHold(lambda.Symbol.ReturnType)
+            ? member.Declared.OfReturn(lambda.Symbol) ?? member.Checks.Unify(member.ReturnsOf(lambda))
+            : UnitValue.Plain;
+
+    public UnitValue Delegate(IDelegateCreationOperation creation) => creation.Target switch
+    {
+        IAnonymousFunctionOperation lambda => member.ValueOf(lambda),
+        IMethodReferenceOperation reference => member.Declared.OfReturn(reference.Method) ?? UnitValue.Plain,
+        _ => UnitValue.Plain,
+    };
 
     /// <summary>The values an argument passes: a <c>params</c> array written as separate values passes each of them.</summary>
     public static IEnumerable<IOperation> Passed(IArgumentOperation argument) => argument switch

@@ -28,6 +28,15 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
 {
     public bool Reporting { get; set; }
 
+    /// <summary>Runs rules for what they work out, without what they would report.</summary>
+    public void Quietly(Action rules)
+    {
+        var reporting = Reporting;
+        Reporting = false;
+        rules();
+        Reporting = reporting;
+    }
+
     public static string TextOf(IOperation operation) => Regex.Replace(operation.Syntax.ToString(), @"\s*[\r\n]\s*", " ");
 
     /// <summary>

@@ -22,6 +22,29 @@ internal sealed class MemberState(
 
     public ISymbol Owner { get; } = owner;
 
+    private readonly Dictionary<IOperation, List<Operand>> _returns = [];
+
+    /// <summary>Forgets what the last pass worked out, apart from the locals.</summary>
+    public void BeginPass()
+    {
+        values.Clear();
+        _returns.Clear();
+        Locals.BeginPass();
+    }
+
+    public void AddReturn(IOperation lambda, Operand returned)
+    {
+        if (!_returns.TryGetValue(lambda, out var operands))
+        {
+            _returns.Add(lambda, operands = []);
+        }
+
+        operands.Add(returned);
+    }
+
+    public IReadOnlyList<Operand> ReturnsOf(IOperation lambda) =>
+        _returns.TryGetValue(lambda, out var operands) ? operands : [];
+
     /// <summary>The value of an operation that was evaluated before the current one. An absent operation is a constant.</summary>
     public UnitValue ValueOf(IOperation? operation) =>
         operation is null ? UnitValue.Constant

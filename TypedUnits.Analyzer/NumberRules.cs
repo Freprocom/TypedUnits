@@ -16,7 +16,16 @@ internal static class NumberRules
             return Math(invocation, member);
         }
 
-        return IsEnumerable(method.ContainingType) && KeepsElements(method) ? OfFirstParameter(invocation, member) : null;
+        return IsEnumerable(method.ContainingType) && method.Name is "Sum" or "Average" or "Min" or "Max"
+            ? Aggregate(invocation, member)
+            : null;
+    }
+
+    /// <summary>The unit of what a selector picks from each element, or without one of the elements.</summary>
+    private static UnitValue Aggregate(IInvocationOperation invocation, MemberState member)
+    {
+        var selector = invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Type.TypeKind == TypeKind.Delegate);
+        return selector is null ? OfFirstParameter(invocation, member) : member.ValueOf(selector.Value);
     }
 
     private static UnitValue? Math(IInvocationOperation invocation, MemberState member)
@@ -50,14 +59,4 @@ internal static class NumberRules
 
     private static bool IsEnumerable(INamedTypeSymbol type) =>
         type.ToDisplayString() == "System.Linq.Enumerable";
-
-    private static bool KeepsElements(IMethodSymbol method) =>
-        method.Name is "Sum" or "Min" or "Max" or "Average" or "First" or "Last" or "Single" or "ElementAt" or "Where" or "Skip"
-            or "Take" or "Order" or "OrderDescending" or "Reverse" or "ToArray" or "ToList"
-        && !method.Parameters.Any(IsSelector);
-
-    /// <summary>A delegate that returns something other than a yes or no changes what is aggregated.</summary>
-    private static bool IsSelector(IParameterSymbol parameter) =>
-        parameter.Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke }
-        && invoke.ReturnType.SpecialType != SpecialType.System_Boolean;
 }
