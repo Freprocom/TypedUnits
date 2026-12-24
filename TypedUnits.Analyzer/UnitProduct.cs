@@ -1,0 +1,59 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+
+namespace TypedUnits.Analyzer;
+
+/// <summary>A unit in normal form: each atomic unit with its exponent, none of them zero.</summary>
+internal sealed class UnitProduct
+{
+    public static readonly UnitProduct Empty = new(ImmutableDictionary.Create<ITypeSymbol, int>(SymbolEqualityComparer.Default));
+
+    /// <summary>The exponent that is left unwritten.</summary>
+    private const int FirstPower = 1;
+
+    private readonly ImmutableDictionary<ITypeSymbol, int> _exponents;
+
+    private UnitProduct(ImmutableDictionary<ITypeSymbol, int> exponents) => _exponents = exponents;
+
+    public bool IsEmpty => _exponents.IsEmpty;
+
+    public static UnitProduct Atom(ITypeSymbol unit) => new(Empty._exponents.Add(unit, FirstPower));
+
+    public UnitProduct Multiply(UnitProduct other, int power)
+    {
+        var exponents = _exponents;
+        foreach (var factor in other._exponents)
+        {
+            exponents.TryGetValue(factor.Key, out var exponent);
+            exponent += factor.Value * power;
+            exponents = exponent == 0 ? exponents.Remove(factor.Key) : exponents.SetItem(factor.Key, exponent);
+        }
+
+        return new UnitProduct(exponents);
+    }
+
+    /// <summary>The square root, if every exponent is even.</summary>
+    public UnitProduct? Halve() =>
+        _exponents.Values.All(exponent => exponent % 2 == 0)
+            ? new UnitProduct(_exponents.Aggregate(_exponents, (halved, factor) => halved.SetItem(factor.Key, factor.Value / 2)))
+            : null;
+
+    public bool SameAs(UnitProduct other) =>
+        _exponents.Count == other._exponents.Count
+        && _exponents.All(factor => other._exponents.TryGetValue(factor.Key, out var exponent) && exponent == factor.Value);
+
+    public override string ToString()
+    {
+        var factors = _exponents
+            .Select(factor => (Name: factor.Key.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), Exponent: factor.Value))
+            .OrderBy(factor => factor.Name, StringComparer.Ordinal)
+            .ToList();
+        var numerator = string.Join("*", factors.Where(factor => factor.Exponent > 0).Select(factor => Power(factor.Name, factor.Exponent)));
+        var denominator = string.Concat(factors.Where(factor => factor.Exponent < 0).Select(factor => "/" + Power(factor.Name, -factor.Exponent)));
+        return (numerator.Length == 0 ? "1" : numerator) + denominator;
+    }
+
+    private static string Power(string name, int exponent) => exponent == FirstPower ? name : name + "^" + exponent;
+}

@@ -1,0 +1,113 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+
+namespace TypedUnits.Analyzer;
+
+/// <summary>One side of a comparison of units: a value, the source it came from and how a message names it.</summary>
+internal readonly struct Operand(UnitValue value, IOperation operation, string? name = null)
+{
+    public UnitValue Value { get; } = value;
+
+    public IOperation Operation { get; } = operation;
+
+    public string Name => name ?? UnitChecks.TextOf(Operation);
+}
+
+/// <summary>Says whether units fit each other, and reports the ones that don't once reporting is on.</summary>
+internal sealed class UnitChecks(Action<Diagnostic> report)
+{
+    public bool Reporting { get; set; }
+
+    public static string TextOf(IOperation operation) => Regex.Replace(operation.Syntax.ToString(), @"\s*[\r\n]\s*", " ");
+
+    /// <summary>
+    /// The unit shared by operands that must all have the same one. The first with a unit is what
+    /// the others are held against. A mix is reported on <paramref name="at"/>, or else on the operand that is wrong.
+    /// </summary>
+    public UnitValue Unify(IReadOnlyList<Operand> operands, IOperation? at = null)
+    {
+        if (operands.Any(operand => operand.Value.Kind == UnitKind.Pending))
+        {
+            return UnitValue.Pending;
+        }
+
+        var reference = operands.FirstOrDefault(operand => operand.Value.IsKnown);
+        if (reference.Operation is null)
+        {
+            return operands.Any(operand => operand.Value.Kind == UnitKind.Failed) ? UnitValue.Failed
+                : operands.Any(operand => operand.Value.Kind == UnitKind.Plain) ? UnitValue.Plain
+                : UnitValue.Constant;
+        }
+
+        var result = reference.Value;
+        foreach (var operand in operands)
+        {
+            if (!Require(operand, reference, at ?? operand.Operation) || operand.Value.Kind == UnitKind.Failed)
+            {
+                result = UnitValue.Failed;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Holds a value against a target with a unit. A target without one asks for nothing. Returns
+    /// whether the value fits.
+    /// </summary>
+    public bool Require(Operand value, Operand target, IOperation at)
+    {
+        if (!target.Value.IsKnown)
+        {
+            return true;
+        }
+
+        if (value.Value.Kind == UnitKind.Plain)
+        {
+            Missing(value, target, at);
+            return false;
+        }
+
+        if (value.Value.IsKnown && !value.Value.Unit.SameAs(target.Value.Unit))
+        {
+            Different(value, target, at);
+            return false;
+        }
+
+        return true;
+    }
+
+    public void Different(Operand value, Operand other, IOperation at) => Report(
+        Diagnostics.DifferentUnits,
+        at,
+        value.Value.Origins.Concat(other.Value.Origins),
+        value.Name,
+        value.Value.Unit.ToString(),
+        Declarations(value.Value),
+        other.Name,
+        other.Value.Unit.ToString(),
+        Declarations(other.Value));
+
+    public void Missing(Operand value, Operand other, IOperation at) => Report(
+        Diagnostics.MissingUnit,
+        at,
+        other.Value.Origins,
+        value.Name,
+        other.Name,
+        other.Value.Unit.ToString(),
+        Declarations(other.Value));
+
+    private static string Declarations(UnitValue value) => string.Join("; ", value.Origins);
+
+    private void Report(DiagnosticDescriptor descriptor, IOperation at, IEnumerable<Origin> origins, params object[] arguments)
+    {
+        if (Reporting)
+        {
+            var locations = origins.Select(origin => origin.Location).OfType<Location>().Distinct();
+            report(Diagnostic.Create(descriptor, at.Syntax.GetLocation(), locations, arguments));
+        }
+    }
+}

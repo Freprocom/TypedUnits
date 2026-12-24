@@ -1,0 +1,127 @@
+using System.Collections.Concurrent;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+
+namespace TypedUnits.Analyzer;
+
+/// <summary>The unit that the declaration of a symbol gives it, kept for one compilation.</summary>
+internal sealed class DeclaredUnits
+{
+    private readonly UnitSymbols _symbols;
+    private readonly Compilation _compilation;
+    private readonly ConcurrentDictionary<ISymbol, UnitValue?> _symbolUnits = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<ISymbol, UnitValue?> _returnUnits = new(SymbolEqualityComparer.Default);
+
+    public DeclaredUnits(UnitSymbols symbols, Compilation compilation)
+    {
+        _symbols = symbols;
+        _compilation = compilation;
+    }
+
+    /// <summary>The unit of a field, property or parameter.</summary>
+    public UnitValue? Of(ISymbol symbol) => _symbolUnits.GetOrAdd(symbol, Read);
+
+    /// <summary>The unit of what a method returns.</summary>
+    public UnitValue? OfReturn(IMethodSymbol method) => _returnUnits.GetOrAdd(method, _ => ReadReturn(method));
+
+    private UnitValue? Read(ISymbol symbol) => symbol switch
+    {
+        IFieldSymbol field => FromAttributes(field, field.GetAttributes(), "field '" + Qualified(field) + "'"),
+        IPropertySymbol property => ReadProperty(property),
+        IParameterSymbol parameter => ReadParameter(parameter),
+        _ => null,
+    };
+
+    private UnitValue? ReadProperty(IPropertySymbol property)
+    {
+        for (var current = property; current is not null; current = current.OverriddenProperty)
+        {
+            var unit = FromAttributes(current, current.GetAttributes(), "property '" + Qualified(current) + "'")
+                ?? FromRecordParameter(current);
+            if (unit is not null)
+            {
+                return unit;
+            }
+        }
+
+        return null;
+    }
+
+    private UnitValue? FromRecordParameter(IPropertySymbol property)
+    {
+        if (!property.ContainingType.IsRecord)
+        {
+            return null;
+        }
+
+        return property.ContainingType.InstanceConstructors
+            .SelectMany(constructor => constructor.Parameters)
+            .Where(parameter => parameter.Name == property.Name && SymbolEqualityComparer.Default.Equals(parameter.Type, property.Type))
+            .Select(parameter => FromAttributes(parameter, parameter.GetAttributes(), "property '" + Qualified(property) + "'"))
+            .FirstOrDefault(unit => unit is not null);
+    }
+
+    private UnitValue? ReadParameter(IParameterSymbol parameter)
+    {
+        if (parameter.ContainingSymbol is IMethodSymbol { AssociatedSymbol: IPropertySymbol property } accessor)
+        {
+            // An accessor has the indexer's parameters, and a setter has the value after them.
+            return parameter.Ordinal < property.Parameters.Length
+                ? Of(property.Parameters[parameter.Ordinal])
+                : accessor.MethodKind == MethodKind.PropertySet ? Of(property) : null;
+        }
+
+        var current = parameter;
+        while (current is not null)
+        {
+            var unit = FromAttributes(current, current.GetAttributes(), "parameter '" + current.Name + "'");
+            if (unit is not null)
+            {
+                return unit;
+            }
+
+            current = Overridden(current);
+        }
+
+        return null;
+    }
+
+    private static IParameterSymbol? Overridden(IParameterSymbol parameter) => parameter.ContainingSymbol switch
+    {
+        IMethodSymbol { OverriddenMethod: { } method } => method.Parameters[parameter.Ordinal],
+        IPropertySymbol { OverriddenProperty: { } property } => property.Parameters[parameter.Ordinal],
+        _ => null,
+    };
+
+    private UnitValue? ReadReturn(IMethodSymbol method)
+    {
+        if (method is { MethodKind: MethodKind.PropertyGet, AssociatedSymbol: IPropertySymbol property })
+        {
+            return Of(property);
+        }
+
+        for (var current = method; current is not null; current = current.OverriddenMethod)
+        {
+            var unit = FromAttributes(current, current.GetReturnTypeAttributes(), "return value of '" + current.Name + "'");
+            if (unit is not null)
+            {
+                return unit;
+            }
+        }
+
+        return null;
+    }
+
+    private UnitValue? FromAttributes(ISymbol symbol, System.Collections.Immutable.ImmutableArray<AttributeData> attributes, string description)
+    {
+        var unit = attributes.Select(attribute => attribute.AttributeClass).FirstOrDefault(_symbols.IsUnit);
+        return unit is null ? null : UnitValue.Known(_symbols.Expand(unit), OriginOf(symbol, description));
+    }
+
+    private Origin OriginOf(ISymbol symbol, string description) =>
+        SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, _compilation.Assembly)
+            ? Origin.InSource(description, symbol.Locations.FirstOrDefault() ?? symbol.ContainingSymbol.Locations[0])
+            : Origin.InAssembly(description, symbol.ContainingAssembly);
+
+    private static string Qualified(ISymbol member) => member.ContainingType.Name + "." + member.Name;
+}

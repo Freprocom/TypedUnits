@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="TypedUnits/TypedUnits.csproj" />
+  <Project Path="TypedUnits.Analyzer/TypedUnits.Analyzer.csproj" />
 </Solution>
