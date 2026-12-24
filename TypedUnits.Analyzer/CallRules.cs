@@ -194,7 +194,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var receiver = member.OperandOf(invocation.Arguments[0].Value);
         if (receiver.Value.Kind == UnitKind.Pending)
         {
-            return UnitValue.Pending;
+            return receiver.Value;
         }
 
         if (receiver.Value.IsKnown && !receiver.Value.Unit.SameAs(given.Unit))

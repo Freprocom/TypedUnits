@@ -15,7 +15,18 @@ internal sealed class LocalUnits
     private bool _counted;
     private bool _changed;
 
-    public UnitValue this[ISymbol symbol] => _locals.TryGetValue(symbol, out var local) ? local.Value : UnitValue.Plain;
+    public UnitValue this[ISymbol symbol]
+    {
+        get
+        {
+            if (!_locals.TryGetValue(symbol, out var local))
+            {
+                return UnitValue.Plain;
+            }
+
+            return local.IsPending ? UnitValue.PendingOn(symbol) : local.Value;
+        }
+    }
 
     /// <summary>
     /// A local that is only ever given constants is plain, unless it <paramref name="staysConstant"/>: a lambda
@@ -55,7 +66,8 @@ internal sealed class LocalUnits
             local.Writes++;
         }
 
-        local.Seen(value.Kind);
+        // A write that waits only for the local it writes, as in a = a + 1, says nothing new about it.
+        local.Seen(SymbolEqualityComparer.Default.Equals(value.WaitsOn, symbol) ? UnitKind.Constant : value.Kind);
         if (value.IsKnown && !local.Value.IsKnown)
         {
             local.Value = value;

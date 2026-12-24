@@ -235,7 +235,7 @@ internal sealed class WriteRules(MemberState member)
     {
         if (target.Value.Kind == UnitKind.Pending || value.Value.Kind == UnitKind.Pending)
         {
-            return UnitValue.Pending;
+            return UnitValue.Waiting(target.Value, value.Value);
         }
 
         if (!value.Value.IsKnown)

@@ -58,13 +58,13 @@ internal sealed class OperatorRules(MemberState member)
             return UnitValue.Plain;
         }
 
-        var pending = false;
-        for (var i = 0; i < left.Elements.Length; i++)
+        var elements = new UnitValue[left.Elements.Length];
+        for (var i = 0; i < elements.Length; i++)
         {
-            pending |= Pair(left.Elements[i], right.Elements[i]).Kind == UnitKind.Pending;
+            elements[i] = Pair(left.Elements[i], right.Elements[i]);
         }
 
-        return pending ? UnitValue.Pending : UnitValue.Plain;
+        return elements.Any(element => element.Kind == UnitKind.Pending) ? UnitValue.Waiting(elements) : UnitValue.Plain;
     }
 
     public UnitValue Kept(IMethodSymbol? operatorMethod, IOperation operand) =>
@@ -90,7 +90,7 @@ internal sealed class OperatorRules(MemberState member)
         member.Checks.Unify([member.OperandOf(left), member.OperandOf(right)], right);
 
     private static UnitValue Comparison(UnitValue operands) =>
-        operands.Kind == UnitKind.Pending ? UnitValue.Pending : UnitValue.Plain;
+        operands.Kind == UnitKind.Pending ? operands : UnitValue.Plain;
 
     private UnitValue DeclaredBy(IMethodSymbol operatorMethod) =>
         member.Declared.OfReturn(operatorMethod) ?? UnitValue.Plain;

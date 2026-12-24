@@ -45,14 +45,15 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
     /// </summary>
     public UnitValue Unify(IReadOnlyList<Operand> operands, IOperation? at = null)
     {
-        if (operands.Any(operand => operand.Value.Kind == UnitKind.Pending))
-        {
-            return UnitValue.Pending;
-        }
-
+        // A sum has the unit of its parts, so one part with a unit is enough, whatever the others turn out to be.
         var reference = operands.FirstOrDefault(operand => operand.Value.IsKnown);
         if (reference.Operation is null)
         {
+            if (operands.Any(operand => operand.Value.Kind == UnitKind.Pending))
+            {
+                return UnitValue.Waiting(operands.Select(operand => operand.Value).ToArray());
+            }
+
             return operands.Any(operand => operand.Value.Kind == UnitKind.Failed) ? UnitValue.Failed
                 : operands.Any(operand => operand.Value.Kind == UnitKind.Plain) ? UnitValue.Plain
                 : UnitValue.Constant;

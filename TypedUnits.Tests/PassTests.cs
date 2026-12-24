@@ -25,4 +25,15 @@ public sealed class PassTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{passes} passes, {time.TotalSeconds:F3} s");
         Assert.True(passes <= 6, $"{passes} passes, {time.TotalSeconds:F3} s");
     }
+
+    [Fact]
+    public async Task LocalsThatWriteThemselvesNeedAFewPasses()
+    {
+        var body = string.Concat(Enumerable.Range(1, Locals).Select(i => $"        var a{i} = 0;\n        a{i} = a{i} + 1;\n"));
+
+        var (passes, time) = await Analysis.MeasureAsync("class C\n{\n    void M()\n    {\n" + body + "    }\n}\n");
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{passes} passes, {time.TotalSeconds:F3} s");
+        Assert.True(passes <= 4, $"{passes} passes, {time.TotalSeconds:F3} s");
+    }
 }

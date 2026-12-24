@@ -187,6 +187,83 @@ public sealed class LocalTests
         """);
 
     [Fact]
+    public Task RunningTotalsAndMaximaTakeTheUnitOfTheirParts() => Analysis.CheckAsync("""
+        class C
+        {
+            static void Take([Metre] double metres) { }
+
+            void M([Metre] double m, [Metre] double[] all, [Second] double s)
+            {
+                var total = 0.0;
+                total = total + m;
+                Take(total);
+
+                var max = 0.0;
+                foreach (var x in all)
+                {
+                    max = Math.Max(max, x);
+                }
+
+                Take(max);
+                s = max; // TU0001
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task ARunningTotalPassedOnWronglyIsOneError()
+    {
+        var diagnostics = await Analysis.DiagnoseAsync("""
+            class C
+            {
+                static void Take([Second] double seconds) { }
+
+                void M([Metre] double m)
+                {
+                    var total = 0.0;
+                    total = total + m;
+                    Take(total);
+                }
+            }
+            """);
+
+        Assert.Equal("TU0001", Assert.Single(diagnostics).Id);
+    }
+
+    [Fact]
+    public Task ALocalThatOnlyWritesItselfIsPlain() => Analysis.CheckAsync("""
+        class C
+        {
+            static void Take([Metre] double metres) { }
+
+            void M()
+            {
+                var raw = 0;
+                raw = raw + 1;
+                Take(raw); // TU0002
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task APlainLocalAddedToAUnitIsOneError()
+    {
+        var diagnostics = await Analysis.DiagnoseAsync("""
+            class C
+            {
+                void M([Metre] double m, double raw)
+                {
+                    var x = raw;
+                    var t = x + m;
+                    var u = t * 2;
+                }
+            }
+            """);
+
+        Assert.Equal("TU0002", Assert.Single(diagnostics).Id);
+    }
+
+    [Fact]
     public async Task OneMistakeGivesOneError()
     {
         var diagnostics = await Analysis.DiagnoseAsync("""
