@@ -54,6 +54,9 @@ internal sealed class MemberState(
             case IParameterReferenceOperation parameter:
                 Locals.Offer(parameter.Parameter, value);
                 break;
+            case IFieldReferenceOperation field when OperationTree.TupleElement(field) is { } element:
+                Locals.Offer(element.Local, element.Path, value);
+                break;
         }
     }
 

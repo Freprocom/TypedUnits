@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.CodeAnalysis;
 
 namespace TypedUnits.Analyzer;
 
@@ -36,7 +35,7 @@ internal sealed class UnitValue
     public static readonly UnitValue Failed = new(UnitKind.Failed, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
     public static readonly UnitValue Pending = new(UnitKind.Pending, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
 
-    private UnitValue(UnitKind kind, UnitProduct unit, ImmutableArray<Origin> origins, ISymbol? waitsOn = null)
+    private UnitValue(UnitKind kind, UnitProduct unit, ImmutableArray<Origin> origins, LocalUnits.Local? waitsOn = null)
     {
         WaitsOn = waitsOn;
         Kind = kind;
@@ -47,7 +46,7 @@ internal sealed class UnitValue
     public UnitKind Kind { get; }
 
     /// <summary>The one local a pending value waits for. None if it waits for several.</summary>
-    public ISymbol? WaitsOn { get; }
+    public LocalUnits.Local? WaitsOn { get; }
 
     public UnitProduct Unit { get; }
 
@@ -86,16 +85,16 @@ internal sealed class UnitValue
     public static UnitValue Known(UnitProduct unit, ImmutableArray<Origin> origins) =>
         unit.IsEmpty ? Plain : new UnitValue(UnitKind.Known, unit, origins);
 
-    public static UnitValue PendingOn(ISymbol local) => new(UnitKind.Pending, UnitProduct.Empty, ImmutableArray<Origin>.Empty, local);
+    public static UnitValue PendingOn(LocalUnits.Local local) => new(UnitKind.Pending, UnitProduct.Empty, ImmutableArray<Origin>.Empty, local);
 
     /// <summary>The pending value of an operation on these: it waits for what its pending operands wait for.</summary>
     public static UnitValue Waiting(params UnitValue[] operands)
     {
         var waitedFor = operands.Where(operand => operand.Kind == UnitKind.Pending)
             .Select(operand => operand.WaitsOn)
-            .Distinct(SymbolEqualityComparer.Default)
+            .Distinct()
             .ToArray();
-        return waitedFor.Length == OneLocal && waitedFor[0] is ISymbol only ? PendingOn(only) : Pending;
+        return waitedFor.Length == OneLocal && waitedFor[0] is { } only ? PendingOn(only) : Pending;
     }
 
     public static UnitValue Known(UnitProduct unit, Origin origin) => Known(unit, ImmutableArray.Create(origin));

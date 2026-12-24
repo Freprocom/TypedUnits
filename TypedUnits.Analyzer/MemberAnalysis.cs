@@ -34,6 +34,11 @@ internal sealed class MemberAnalysis
             AddLocal(operation);
         }
 
+        foreach (var (operation, _) in steps)
+        {
+            SplitLocals(operation);
+        }
+
         var passes = 0;
         do
         {
@@ -60,6 +65,25 @@ internal sealed class MemberAnalysis
             else
             {
                 _values[operation] = _evaluation.Evaluate(operation);
+            }
+        }
+    }
+
+    /// <summary>A tuple local whose elements are written takes the unit of each on its own.</summary>
+    private void SplitLocals(IOperation operation)
+    {
+        var written = operation switch
+        {
+            IDeconstructionAssignmentOperation assignment => OperationTree.Descendants(assignment.Target),
+            IAssignmentOperation assignment => [assignment.Target],
+            IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => [argument.Value],
+            _ => [],
+        };
+        foreach (var target in written)
+        {
+            if (OperationTree.TupleElement(WriteRules.Container(target) ?? target) is { } element)
+            {
+                _locals.Split(element.Local, element.Path);
             }
         }
     }

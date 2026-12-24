@@ -254,7 +254,8 @@ internal sealed class WriteRules(MemberState member)
         member.Offer(Container(target) ?? target, value);
     }
 
-    private static IOperation? Container(IOperation target) => target switch
+    /// <summary>What holds the numbers that a write to an element goes into.</summary>
+    public static IOperation? Container(IOperation target) => target switch
     {
         IArrayElementReferenceOperation element => element.ArrayReference,
         IImplicitIndexerReferenceOperation element => element.Instance,

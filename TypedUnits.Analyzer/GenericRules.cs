@@ -124,9 +124,15 @@ internal sealed class GenericRules(MemberState member)
 
         OfferLate(call, units);
         OfferByReference(call, units);
+        OfferToContainers(call, units);
         if (units.Values.Any(unit => unit.Kind == UnitKind.Failed))
         {
             return UnitValue.Failed;
+        }
+
+        if (call.Creation is null && Tuple(call, units) is { } group)
+        {
+            return group;
         }
 
         var result = call.Creation is null
@@ -138,6 +144,46 @@ internal sealed class GenericRules(MemberState member)
         }
 
         return units.TryGetValue(result, out var own) ? own : OfReceiver(result, call);
+    }
+
+    /// <summary>
+    /// A method that returns a tuple with elements of type parameters, inside a collection or not, gives a group with
+    /// the unit of each. Null for other methods.
+    /// </summary>
+    private UnitValue? Tuple(GenericCall call, Dictionary<ITypeParameterSymbol, UnitValue> units)
+    {
+        var (original, constructed) = (call.Method.OriginalDefinition.ReturnType, call.Method.ReturnType);
+        while (!original.IsTupleType)
+        {
+            switch (original, constructed)
+            {
+                case (IArrayTypeSymbol array, IArrayTypeSymbol used):
+                    (original, constructed) = (array.ElementType, used.ElementType);
+                    break;
+                case (INamedTypeSymbol named, INamedTypeSymbol used)
+                    when used.TypeArguments.ToList().FindLastIndex(Numbers.CanHold) is >= 0 and var last:
+                    (original, constructed) = (named.TypeArguments[last], used.TypeArguments[last]);
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        var elements = ((INamedTypeSymbol)original).TupleElements
+            .Zip(((INamedTypeSymbol)constructed).TupleElements, (element, used) => TypeParameters.Described(element.Type, used.Type))
+            .ToArray();
+        if (elements.All(type => type is null))
+        {
+            return null;
+        }
+
+        return UnitValue.Group(elements
+            .Select((type, i) => (
+                "Item" + (i + 1),
+                type is null ? UnitValue.Plain
+                : units.TryGetValue(type, out var own) ? own
+                : OfReceiver(type, call)))
+            .ToArray());
     }
 
     /// <summary>A lambda that comes before an argument of its parameter's type, or returns that type, is offered it again.</summary>
@@ -171,6 +217,30 @@ internal sealed class GenericRules(MemberState member)
             {
                 var target = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
                 member.Offer(target, unit);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A local container that a method is given as its type parameter's takes that parameter's unit, as in
+    /// <c>Array.Fill(local, value)</c>.
+    /// </summary>
+    private void OfferToContainers(GenericCall call, Dictionary<ITypeParameterSymbol, UnitValue> units)
+    {
+        if (call.Creation is not null)
+        {
+            return;
+        }
+
+        foreach (var argument in call.Arguments)
+        {
+            if (argument.Parameter is { RefKind: RefKind.None } parameter && member.Declared.Of(parameter) is null
+                && parameter.OriginalDefinition.Type is not ITypeParameterSymbol
+                && TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type) is { } type
+                && units.TryGetValue(type, out var unit)
+                && OperationTree.WithoutConversions(argument.Value) is ILocalReferenceOperation local)
+            {
+                member.Locals.Suggest(local.Local, unit);
             }
         }
     }

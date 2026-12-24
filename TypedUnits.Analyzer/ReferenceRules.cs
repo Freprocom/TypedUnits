@@ -7,7 +7,9 @@ namespace TypedUnits.Analyzer;
 internal sealed class ReferenceRules(MemberState member)
 {
     public UnitValue Field(IFieldReferenceOperation reference) =>
-        reference.Field.CorrespondingTupleField is { } element && member.ValueOf(reference.Instance) is { Kind: UnitKind.Grouped } group
+        OperationTree.TupleElement(reference) is { } split && member.Locals.Element(split.Local, split.Path) is { } own
+            ? own
+            : reference.Field.CorrespondingTupleField is { } element && member.ValueOf(reference.Instance) is { Kind: UnitKind.Grouped } group
             ? group.Part(element.Name)
             : member.Declared.Of(reference.Field)
         ?? (reference.Field.HasConstantValue ? UnitValue.Constant : UnitValue.Plain);

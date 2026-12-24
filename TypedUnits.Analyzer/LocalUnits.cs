@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace TypedUnits.Analyzer;
@@ -6,7 +7,8 @@ namespace TypedUnits.Analyzer;
 /// <summary>
 /// The units of the locals of one member. A local that can carry numbers starts as pending. Every write offers it a
 /// value in every pass, pending ones too, so the first pass counts the writes. From then on a local whose writes have
-/// all been seen in a pass, none of them pending or with a unit, is settled at once.
+/// all been seen in a pass, none of them pending or with a unit, is settled at once. A tuple local whose elements are
+/// written one at a time is split: each element takes its unit as a local of its own does.
 /// </summary>
 internal sealed class LocalUnits
 {
@@ -15,18 +17,7 @@ internal sealed class LocalUnits
     private bool _counted;
     private bool _changed;
 
-    public UnitValue this[ISymbol symbol]
-    {
-        get
-        {
-            if (!_locals.TryGetValue(symbol, out var local))
-            {
-                return UnitValue.Plain;
-            }
-
-            return local.IsPending ? UnitValue.PendingOn(symbol) : local.Value;
-        }
-    }
+    public UnitValue this[ISymbol symbol] => _locals.TryGetValue(symbol, out var local) ? ValueOf(local) : UnitValue.Plain;
 
     /// <summary>
     /// A local that is only ever given constants is plain, unless it <paramref name="staysConstant"/>: a lambda
@@ -36,11 +27,38 @@ internal sealed class LocalUnits
     {
         if (!_locals.ContainsKey(symbol))
         {
-            var local = new Local(Numbers.CanHold(type) ? UnitValue.Pending : UnitValue.Plain, staysConstant);
-            _locals.Add(symbol, local);
-            _inSourceOrder.Add(local);
+            _locals.Add(symbol, New(type, staysConstant));
         }
     }
+
+    /// <summary>Splits a tuple local down to the element at the end of <paramref name="path"/>.</summary>
+    public void Split(ISymbol symbol, IReadOnlyList<string> path)
+    {
+        if (!_locals.TryGetValue(symbol, out var local))
+        {
+            return;
+        }
+
+        foreach (var element in path)
+        {
+            if (local.Elements.Count == 0)
+            {
+                var fields = ((INamedTypeSymbol)local.Type).TupleElements;
+                for (var i = 0; i < fields.Length; i++)
+                {
+                    local.Elements.Add("Item" + (i + 1), New(fields[i].Type, local.StaysConstant));
+                }
+
+                _inSourceOrder.Remove(local);
+            }
+
+            local = local.Elements[element];
+        }
+    }
+
+    /// <summary>The value of an element of a split local, or null where the local isn't split that far.</summary>
+    public UnitValue? Element(ISymbol symbol, IReadOnlyList<string> path) =>
+        Find(symbol, path) is { } element ? ValueOf(element) : null;
 
     public void BeginPass()
     {
@@ -56,27 +74,35 @@ internal sealed class LocalUnits
 
     public void Offer(ISymbol symbol, UnitValue value)
     {
-        if (!_locals.TryGetValue(symbol, out var local))
+        if (_locals.TryGetValue(symbol, out var local))
+        {
+            Offer(local, value);
+        }
+    }
+
+    /// <summary>
+    /// Offers a local a value from a use of it, such as a copy into it. Only its writes are waited for, so this
+    /// counts only when it has something to give.
+    /// </summary>
+    public void Suggest(ISymbol symbol, UnitValue value)
+    {
+        if (!_locals.TryGetValue(symbol, out var local) || local.Value.CarriesUnits)
         {
             return;
         }
 
-        if (!_counted)
-        {
-            local.Writes++;
-        }
-
-        // A write that waits only for the local it writes, as in a = a + 1, says nothing new about it.
-        local.Seen(SymbolEqualityComparer.Default.Equals(value.WaitsOn, symbol) ? UnitKind.Constant : value.Kind);
-        if (value.CarriesUnits && !local.Value.CarriesUnits)
+        if (value.CarriesUnits || (value.Kind == UnitKind.Failed && local.IsPending))
         {
             local.Value = value;
             _changed = true;
         }
+    }
 
-        if (_counted)
+    public void Offer(ISymbol symbol, IReadOnlyList<string> path, UnitValue value)
+    {
+        if (Find(symbol, path) is { } element)
         {
-            SettleIfAllSeen(local);
+            Offer(element, value);
         }
     }
 
@@ -107,6 +133,69 @@ internal sealed class LocalUnits
         return true;
     }
 
+    private static UnitValue ValueOf(Local local)
+    {
+        if (local.Elements.Count > 0)
+        {
+            return UnitValue.Group(local.Elements.Select(element => (element.Key, ValueOf(element.Value))).ToArray());
+        }
+
+        return local.IsPending ? UnitValue.PendingOn(local) : local.Value;
+    }
+
+    private Local New(ITypeSymbol type, bool staysConstant)
+    {
+        var local = new Local(type, Numbers.CanHold(type) ? UnitValue.Pending : UnitValue.Plain, staysConstant);
+        _inSourceOrder.Add(local);
+        return local;
+    }
+
+    private Local? Find(ISymbol symbol, IReadOnlyList<string> path)
+    {
+        _locals.TryGetValue(symbol, out var local);
+        foreach (var element in path)
+        {
+            if (local is null || !local.Elements.TryGetValue(element, out local))
+            {
+                return null;
+            }
+        }
+
+        return local;
+    }
+
+    private void Offer(Local local, UnitValue value)
+    {
+        // A write to a whole split local writes each of its elements.
+        if (local.Elements.Count > 0)
+        {
+            foreach (var element in local.Elements)
+            {
+                Offer(element.Value, value.Kind == UnitKind.Grouped ? value.Part(element.Key) : value);
+            }
+
+            return;
+        }
+
+        if (!_counted)
+        {
+            local.Writes++;
+        }
+
+        // A write that waits only for the local it writes, as in a = a + 1, says nothing new about it.
+        local.Seen(ReferenceEquals(value.WaitsOn, local) ? UnitKind.Constant : value.Kind);
+        if (value.CarriesUnits && !local.Value.CarriesUnits)
+        {
+            local.Value = value;
+            _changed = true;
+        }
+
+        if (_counted)
+        {
+            SettleIfAllSeen(local);
+        }
+    }
+
     private void SettleIfAllSeen(Local local)
     {
         if (local.IsPending && local.MaySettle)
@@ -116,13 +205,20 @@ internal sealed class LocalUnits
         }
     }
 
-    private sealed class Local(UnitValue value, bool staysConstant)
+    internal sealed class Local(ITypeSymbol type, UnitValue value, bool staysConstant)
     {
         private int _seen;
         private bool _waiting;
         private bool _failed;
         private bool _plain;
         private bool _constant;
+
+        public ITypeSymbol Type { get; } = type;
+
+        public bool StaysConstant { get; } = staysConstant;
+
+        /// <summary>The elements of a split tuple local by name. Empty otherwise.</summary>
+        public Dictionary<string, Local> Elements { get; } = [];
 
         public UnitValue Value { get; set; } = value;
 
@@ -159,7 +255,7 @@ internal sealed class LocalUnits
         // A local that was given the result of a reported mix stays quiet.
         public void Settle() => Value =
             _failed ? UnitValue.Failed
-            : staysConstant && _constant && !_plain ? UnitValue.Constant
+            : StaysConstant && _constant && !_plain ? UnitValue.Constant
             : UnitValue.Plain;
     }
 }

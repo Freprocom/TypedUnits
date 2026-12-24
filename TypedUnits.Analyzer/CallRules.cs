@@ -15,7 +15,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     public UnitValue Argument(IArgumentOperation argument)
     {
         var value = member.ValueOf(argument.Value);
-        if (argument.Parameter is not { } parameter || IsAtomic(argument.Parent))
+        if (argument.Parameter is not { } parameter || IsAtomic(argument.Parent) || IsCopy(argument.Parent))
         {
             return value;
         }
@@ -75,6 +75,11 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         if (IsAtomic(invocation))
         {
             return Atomic(invocation);
+        }
+
+        if (IsCopy(invocation))
+        {
+            return Copy(invocation);
         }
 
         if (method.Parameters.Any(IsSameParameter))
@@ -175,10 +180,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     private void WriteBack(IArgumentOperation argument, Operand parameter)
     {
         var target = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
-        if (target is ILocalReferenceOperation reference)
-        {
-            member.Locals.Offer(reference.Local, parameter.Value);
-        }
+        member.Offer(target, parameter.Value);
 
         var held = member.OperandOf(argument.Value);
 
@@ -211,6 +213,37 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         return given;
+    }
+
+    /// <summary>A call that copies numbers from one container to another without a type parameter to say so.</summary>
+    private static bool IsCopy(IOperation? operation) =>
+        operation is IInvocationOperation { TargetMethod: { Name: "Copy" or "ConstrainedCopy" or "CopyTo" } method }
+        && method.ContainingType.OriginalDefinition.ToDisplayString() is var type
+        && (method.Name == "CopyTo"
+            ? type is "System.Array" or "System.Span<T>" or "System.ReadOnlySpan<T>" or "System.Memory<T>"
+                or "System.ReadOnlyMemory<T>" or "System.Collections.Generic.List<T>"
+                or "System.Collections.Generic.ICollection<T>"
+            : type == "System.Array");
+
+    /// <summary>The source and the destination must fit each other, and a local destination takes the source's unit.</summary>
+    private UnitValue Copy(IInvocationOperation invocation)
+    {
+        // Array.Copy takes the source and then the destination; CopyTo takes the destination from its receiver.
+        var containers = invocation.Arguments
+            .Where(argument => argument.Parameter is { } parameter && !Numbers.IsNumber(parameter.Type))
+            .OrderBy(argument => argument.Parameter?.Ordinal)
+            .Select(argument => argument.Value);
+        var both = (invocation.Instance is { } instance ? containers.Prepend(instance) : containers)
+            .Select(OperationTree.WithoutConversions)
+            .ToArray();
+        var source = member.OperandOf(both[0]);
+        if (both[1] is ILocalReferenceOperation destination)
+        {
+            member.Locals.Suggest(destination.Local, source.Value);
+        }
+
+        member.Checks.Unify([source, member.OperandOf(both[1])]);
+        return UnitValue.Plain;
     }
 
     private static bool IsAtomic(IOperation? operation) =>

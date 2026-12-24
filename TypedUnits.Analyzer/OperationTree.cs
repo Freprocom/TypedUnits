@@ -68,6 +68,20 @@ internal static class OperationTree
         return null;
     }
 
+    /// <summary>The local and the names, <c>Item1</c> and so on, of the elements that an operation reads or writes, as in <c>local.Item1.Item2</c>.</summary>
+    public static (ILocalSymbol Local, IReadOnlyList<string> Path)? TupleElement(IOperation operation)
+    {
+        var path = new List<string>();
+        while (operation is IFieldReferenceOperation { Field.CorrespondingTupleField: { } element, Instance: { } instance })
+        {
+            path.Add(element.Name);
+            operation = instance;
+        }
+
+        path.Reverse();
+        return path.Count > 0 && operation is ILocalReferenceOperation local ? (local.Local, path) : null;
+    }
+
     public static IOperation WithoutConversions(IOperation operation)
     {
         while (operation is IConversionOperation conversion)

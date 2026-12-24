@@ -36,4 +36,16 @@ public sealed class PassTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{passes} passes, {time.TotalSeconds:F3} s");
         Assert.True(passes <= 4, $"{passes} passes, {time.TotalSeconds:F3} s");
     }
+
+    [Fact]
+    public async Task LocalContainersPassedOnNeedAFewPasses()
+    {
+        var chain = string.Concat(Enumerable.Range(2, Lambdas - 1).Select(i => $"        var c{i} = c{i - 1}.Concat(source).ToArray();\n"));
+        var source = "class C\n{\n    void M(int[] source)\n    {\n        var c1 = source.ToArray();\n" + chain + "    }\n}\n";
+
+        var (passes, time) = await Analysis.MeasureAsync(source);
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{passes} passes, {time.TotalSeconds:F3} s");
+        Assert.True(passes <= 4, $"{passes} passes, {time.TotalSeconds:F3} s");
+    }
 }
