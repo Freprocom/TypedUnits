@@ -7,15 +7,16 @@ namespace TypedUnits.Analyzer;
 /// <summary>What declared a unit, and where.</summary>
 internal sealed class Origin : IEquatable<Origin>
 {
-    private readonly string _description;
-    private readonly string _place;
-
     private Origin(string description, string place, Location? location)
     {
-        _description = description;
-        _place = place;
+        Description = description;
+        Place = place;
         Location = location;
     }
+
+    public string Description { get; }
+
+    public string Place { get; }
 
     /// <summary>Absent for a declaration in another assembly: a diagnostic can't point there.</summary>
     public Location? Location { get; }
@@ -29,11 +30,11 @@ internal sealed class Origin : IEquatable<Origin>
     public static Origin InAssembly(string description, IAssemblySymbol assembly) => new(description, assembly.Name, null);
 
     public bool Equals(Origin? other) =>
-        other is not null && _description == other._description && _place == other._place && Equals(Location, other.Location);
+        other is not null && Description == other.Description && Place == other.Place && Equals(Location, other.Location);
 
     public override bool Equals(object? obj) => Equals(obj as Origin);
 
-    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(_description);
+    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Description);
 
-    public override string ToString() => _description + ", " + _place;
+    public override string ToString() => Description + ", " + Place;
 }

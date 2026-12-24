@@ -20,7 +20,7 @@ internal sealed class WriteRules(MemberState member)
         member.Locals.Offer(local, member.ValueOf(value));
         if (!local.IsConst)
         {
-            member.Checks.Require(member.OperandOf(value), new Operand(member.Locals[local], declarator, local.Name), value);
+            member.Checks.Require(member.OperandOf(value), new Operand(member.Locals[local], declarator, "'" + local.Name + "'"), value);
         }
 
         return UnitValue.Plain;
@@ -90,7 +90,7 @@ internal sealed class WriteRules(MemberState member)
             {
                 member.Checks.Require(
                     member.OperandOf(initializer.Value),
-                    new Operand(unit, initializer, kind + " '" + target.Name + "'"),
+                    Operand.Declared(unit, initializer, kind + " '" + target.Name + "'"),
                     initializer.Value);
             }
         }
@@ -104,7 +104,7 @@ internal sealed class WriteRules(MemberState member)
         {
             member.Checks.Require(
                 member.OperandOf(initializer.Value),
-                new Operand(unit, initializer, "parameter '" + initializer.Parameter.Name + "'"),
+                Operand.Declared(unit, initializer, "parameter '" + initializer.Parameter.Name + "'"),
                 initializer.Value);
         }
 
@@ -121,7 +121,7 @@ internal sealed class WriteRules(MemberState member)
         var (name, unit) = Returning(returned);
         if (unit is not null)
         {
-            member.Checks.Require(member.OperandOf(value), new Operand(unit, returned, name), value);
+            member.Checks.Require(member.OperandOf(value), Operand.Declared(unit, returned, name), value);
         }
 
         return UnitValue.Plain;

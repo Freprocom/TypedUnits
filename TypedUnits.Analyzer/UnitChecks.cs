@@ -13,7 +13,14 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
 
     public IOperation Operation { get; } = operation;
 
-    public string Name => name ?? UnitChecks.TextOf(Operation);
+    /// <summary>How a message writes this side: source text in quotes, unless a name is given.</summary>
+    public string Name => name ?? Quoted(Operation);
+
+    public static string Quoted(IOperation operation) => "'" + UnitChecks.TextOf(operation) + "'";
+
+    /// <summary>A declared target. A message names it as its declaration does.</summary>
+    public static Operand Declared(UnitValue unit, IOperation operation, string name) =>
+        new(unit, operation, unit.IsKnown ? unit.Origins[0].Description : name);
 }
 
 /// <summary>Says whether units fit each other, and reports the ones that don't once reporting is on.</summary>
@@ -86,10 +93,10 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         value.Value.Origins.Concat(other.Value.Origins),
         value.Name,
         value.Value.Unit.ToString(),
-        Declarations(value.Value),
+        Declarations(value),
         other.Name,
         other.Value.Unit.ToString(),
-        Declarations(other.Value));
+        Declarations(other));
 
     public void Missing(Operand value, Operand other, IOperation at) => Report(
         Diagnostics.MissingUnit,
@@ -98,9 +105,16 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         value.Name,
         other.Name,
         other.Value.Unit.ToString(),
-        Declarations(other.Value));
+        Declarations(other));
 
-    private static string Declarations(UnitValue value) => string.Join("; ", value.Origins);
+    /// <summary>Where the unit of an operand was declared. An operand named as its declaration is not named again.</summary>
+    private static string Declarations(Operand operand)
+    {
+        var origins = operand.Value.Origins;
+        return origins.All(origin => origin.Description == operand.Name)
+            ? string.Join("; ", origins.Select(origin => origin.Place))
+            : string.Join("; ", origins);
+    }
 
     private void Report(DiagnosticDescriptor descriptor, IOperation at, IEnumerable<Origin> origins, params object[] arguments)
     {

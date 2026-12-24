@@ -9,7 +9,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor DifferentUnits = new(
         "TU0001",
         "Different units are mixed",
-        "'{0}' is {1} (declared by {2}), but '{3}' is {4} (declared by {5})",
+        "{0} is {1} ({2}), but {3} is {4} ({5})",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -17,7 +17,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor MissingUnit = new(
         "TU0002",
         "A number without a unit is used as a number with one",
-        "'{0}' has no unit, but '{1}' is {2} (declared by {3})",
+        "{0} has no unit, but {1} is {2} ({3})",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

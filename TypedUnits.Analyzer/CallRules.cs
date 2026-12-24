@@ -30,18 +30,18 @@ internal sealed class CallRules(MemberState member)
         if (unit is null && Receiver(argument) is { } receiver
             && ReferenceRules.IsOfTypeParameter(parameter.OriginalDefinition.Type, parameter.ContainingType, receiver))
         {
-            (unit, name) = (member.ValueOf(receiver), UnitChecks.TextOf(receiver));
+            (unit, name) = (member.ValueOf(receiver), Operand.Quoted(receiver));
         }
 
         if (parameter.RefKind is RefKind.Out or RefKind.Ref)
         {
-            WriteBack(argument, unit ?? UnitValue.Plain, name);
+            WriteBack(argument, Target(argument, unit ?? UnitValue.Plain, name, declared));
         }
         else if (unit is not null)
         {
             foreach (var passed in Passed(argument))
             {
-                member.Checks.Require(member.OperandOf(passed), new Operand(unit, argument, name), passed);
+                member.Checks.Require(member.OperandOf(passed), Target(argument, unit, name, declared), passed);
             }
         }
 
@@ -110,16 +110,18 @@ internal sealed class CallRules(MemberState member)
         _ => null,
     };
 
-    private void WriteBack(IArgumentOperation argument, UnitValue unit, string name)
+    private static Operand Target(IArgumentOperation argument, UnitValue unit, string name, UnitValue? declared) =>
+        declared is null ? new Operand(unit, argument, name) : Operand.Declared(unit, argument, name);
+
+    private void WriteBack(IArgumentOperation argument, Operand parameter)
     {
         var target = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
         if (target is ILocalReferenceOperation reference)
         {
-            member.Locals.Offer(reference.Local, unit);
+            member.Locals.Offer(reference.Local, parameter.Value);
         }
 
         var held = member.OperandOf(argument.Value);
-        var parameter = new Operand(unit, argument, name);
 
         // A ref parameter is read as well as written, so a unit on either side asks the other for it.
         if (held.Value.IsKnown)
