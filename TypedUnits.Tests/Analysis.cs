@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -66,6 +67,16 @@ internal static partial class Analysis
         var compilation = Compile("Tested", libraries, files);
         var analyzed = compilation.WithAnalyzers([new UnitsAnalyzer()]);
         return await analyzed.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>How many passes over the members of the source the analyzer needed, and how long it ran.</summary>
+    public static async Task<(int Passes, TimeSpan Time)> MeasureAsync(string source)
+    {
+        var analyzer = new UnitsAnalyzer();
+        var compilation = Compile("Tested", [], ("Prelude.cs", Prelude), ("Test.cs", source));
+        var clock = Stopwatch.StartNew();
+        await compilation.WithAnalyzers([analyzer]).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        return (analyzer.Passes, clock.Elapsed);
     }
 
     /// <summary>Builds a second assembly and returns a reference to its image.</summary>

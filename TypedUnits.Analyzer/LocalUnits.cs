@@ -4,68 +4,137 @@ using Microsoft.CodeAnalysis;
 namespace TypedUnits.Analyzer;
 
 /// <summary>
-/// The units of the locals of one member. A local starts as pending. Writes offer it values, and
-/// <see cref="Settle"/> decides the ones no write has given a unit.
+/// The units of the locals of one member. A local that can carry numbers starts as pending. Every write offers it a
+/// value in every pass, pending ones too, so the first pass counts the writes. From then on a local whose writes have
+/// all been seen in a pass, none of them pending or with a unit, is settled at once.
 /// </summary>
 internal sealed class LocalUnits
 {
-    private readonly Dictionary<ILocalSymbol, UnitValue> _values = new(SymbolEqualityComparer.Default);
-    private readonly HashSet<ILocalSymbol> _offered = new(SymbolEqualityComparer.Default);
-    private readonly HashSet<ILocalSymbol> _offeredFailed = new(SymbolEqualityComparer.Default);
-    private readonly List<ILocalSymbol> _inSourceOrder = [];
+    private readonly Dictionary<ISymbol, Local> _locals = new(SymbolEqualityComparer.Default);
+    private readonly List<Local> _inSourceOrder = [];
+    private bool _counted;
     private bool _changed;
 
-    public UnitValue this[ILocalSymbol local] => _values.TryGetValue(local, out var value) ? value : UnitValue.Plain;
+    public UnitValue this[ISymbol symbol] => _locals.TryGetValue(symbol, out var local) ? local.Value : UnitValue.Plain;
 
-    public void Add(ILocalSymbol local)
+    public void Add(ISymbol symbol, ITypeSymbol type)
     {
-        if (!local.IsConst && !_values.ContainsKey(local))
+        if (!_locals.ContainsKey(symbol))
         {
-            _values.Add(local, UnitValue.Pending);
+            var local = new Local(Numbers.CanHold(type) ? UnitValue.Pending : UnitValue.Plain);
+            _locals.Add(symbol, local);
             _inSourceOrder.Add(local);
         }
     }
 
-    public void Offer(ILocalSymbol local, UnitValue value)
+    public void BeginPass()
     {
-        if (value.Kind == UnitKind.Pending || !_values.TryGetValue(local, out var current))
+        foreach (var local in _inSourceOrder)
+        {
+            local.BeginPass();
+            if (_counted)
+            {
+                SettleIfAllSeen(local);
+            }
+        }
+    }
+
+    public void Offer(ISymbol symbol, UnitValue value)
+    {
+        if (!_locals.TryGetValue(symbol, out var local))
         {
             return;
         }
 
-        _offered.Add(local);
-        if (value.Kind == UnitKind.Failed)
+        if (!_counted)
         {
-            _offeredFailed.Add(local);
+            local.Writes++;
         }
 
-        if (value.IsKnown && !current.IsKnown)
+        local.Seen(value.Kind);
+        if (value.IsKnown && !local.Value.IsKnown)
         {
-            _values[local] = value;
+            local.Value = value;
             _changed = true;
+        }
+
+        if (_counted)
+        {
+            SettleIfAllSeen(local);
         }
     }
 
     /// <summary>Ends one pass. Returns whether another pass is needed.</summary>
-    public bool Settle()
+    public bool EndPass()
     {
+        var counting = !_counted;
+        _counted = true;
         if (_changed)
         {
             _changed = false;
             return true;
         }
 
-        var stuck = _inSourceOrder.Find(local => IsPending(local) && _offered.Contains(local))
-            ?? _inSourceOrder.Find(IsPending);
+        var stuck = _inSourceOrder.Find(local => local.IsPending && local.Offered)
+            ?? _inSourceOrder.Find(local => local.IsPending);
         if (stuck is null)
         {
             return false;
         }
 
-        // A local that was given the result of a reported mix stays quiet.
-        _values[stuck] = _offeredFailed.Contains(stuck) ? UnitValue.Failed : UnitValue.Plain;
+        // After the counting pass nothing has had a chance to settle yet.
+        if (!counting)
+        {
+            stuck.Settle();
+        }
+
         return true;
     }
 
-    private bool IsPending(ILocalSymbol local) => _values[local].Kind == UnitKind.Pending;
+    private void SettleIfAllSeen(Local local)
+    {
+        if (local.IsPending && local.MaySettle)
+        {
+            local.Settle();
+            _changed = true;
+        }
+    }
+
+    private sealed class Local(UnitValue value)
+    {
+        private int _seen;
+        private bool _waiting;
+        private bool _failed;
+
+        public UnitValue Value { get; set; } = value;
+
+        /// <summary>How many writes offer this local a value in each pass.</summary>
+        public int Writes { get; set; }
+
+        /// <summary>Whether a write of this pass has offered something that is worked out.</summary>
+        public bool Offered { get; private set; }
+
+        public bool IsPending => Value.Kind == UnitKind.Pending;
+
+        public bool MaySettle => _seen == Writes && !_waiting;
+
+        public void BeginPass()
+        {
+            _seen = 0;
+            _waiting = false;
+            _failed = false;
+            Offered = false;
+        }
+
+        public void Seen(UnitKind offer)
+        {
+            _seen++;
+            _waiting |= offer is UnitKind.Pending or UnitKind.Known;
+            _failed |= offer == UnitKind.Failed;
+            Offered |= offer != UnitKind.Pending;
+        }
+
+        // A local that was given the result of a reported mix stays quiet.
+        public void Settle() => Value = _failed ? UnitValue.Failed : UnitValue.Plain;
+    }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -8,6 +9,11 @@ namespace TypedUnits.Analyzer;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UnitsAnalyzer : DiagnosticAnalyzer
 {
+    private int _passes;
+
+    /// <summary>How often the operations of a member have been evaluated, over all members. Tests read it.</summary>
+    internal int Passes => Volatile.Read(ref _passes);
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Diagnostics.DifferentUnits, Diagnostics.MissingUnit);
 
@@ -24,7 +30,7 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             }
 
             var declared = new DeclaredUnits(symbols, start.Compilation);
-            start.RegisterOperationBlockAction(block => new MemberAnalysis(block, symbols, declared).Run());
+            start.RegisterOperationBlockAction(block => Interlocked.Add(ref _passes, new MemberAnalysis(block, symbols, declared).Run()));
         });
     }
 }

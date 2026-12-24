@@ -25,7 +25,7 @@ internal sealed class MemberAnalysis
         _evaluation = new OperationValues(member);
     }
 
-    public void Run()
+    public int Run()
     {
         var operations = OperationTree.PostOrder(_context.OperationBlocks);
         foreach (var operation in operations)
@@ -33,19 +33,23 @@ internal sealed class MemberAnalysis
             AddLocal(operation);
         }
 
+        var passes = 0;
         do
         {
             Evaluate(operations);
+            passes++;
         }
-        while (_locals.Settle());
+        while (_locals.EndPass());
 
         _checks.Reporting = true;
         Evaluate(operations);
+        return passes + 1;
     }
 
     private void Evaluate(List<IOperation> operations)
     {
         _values.Clear();
+        _locals.BeginPass();
         foreach (var operation in operations)
         {
             _context.CancellationToken.ThrowIfCancellationRequested();
@@ -64,9 +68,9 @@ internal sealed class MemberAnalysis
             IListPatternOperation pattern => pattern.DeclaredSymbol as ILocalSymbol,
             _ => null,
         };
-        if (local is not null)
+        if (local is { IsConst: false })
         {
-            _locals.Add(local);
+            _locals.Add(local, local.Type);
         }
     }
 }
