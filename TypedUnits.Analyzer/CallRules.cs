@@ -96,10 +96,8 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return generic;
         }
 
-        var elements = creation.Initializer is null
-            ? []
-            : Added(creation.Initializer).Select(added => member.OperandOf(added.Value)).ToArray();
-        if (elements.Length > 0)
+        if (creation.Initializer is { } initializer
+            && Added(initializer).Select(added => member.OperandOf(added.Value)).ToArray() is { Length: > 0 } elements)
         {
             return member.Checks.Unify(elements);
         }
