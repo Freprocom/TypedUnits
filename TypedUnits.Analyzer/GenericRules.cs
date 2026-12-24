@@ -104,10 +104,11 @@ internal sealed class GenericRules(MemberState member)
             return null;
         }
 
-        return member.Checks.Unify(passed
+        var given = passed
             .Where((_, i) => SymbolEqualityComparer.Default.Equals(
                 TypeParameters.Described(original.Parameters[i].Type, method.Parameters[i].Type), result))
-            .ToArray());
+            .ToArray();
+        return CannotCompute(method, result) ? member.Checks.Choose(given) : member.Checks.Unify(given);
     }
 
     /// <summary>
@@ -147,6 +148,7 @@ internal sealed class GenericRules(MemberState member)
 
         // A number that a method of the type gives may be a sum or any other arithmetic on what it was given.
         return call.Creation is null && Numbers.IsNumber(call.Method.ReturnType) && !OnlyChooses(call.Method)
+            && !CannotCompute(call.Method, result)
             ? value.WithoutRange()
             : value;
     }
@@ -308,7 +310,48 @@ internal sealed class GenericRules(MemberState member)
             .SelectMany(Sources)
             .Concat(Elements(call.Creation, type))
             .ToArray();
-        return IsOfBaseLibrary(call.Method) ? member.Checks.Choose(sources) : member.Checks.Unify(sources);
+        return IsOfBaseLibrary(call.Method) || CannotCompute(call.Method, type)
+            ? member.Checks.Choose(sources)
+            : member.Checks.Unify(sources);
+    }
+
+    /// <summary>
+    /// Whether a method of the user's can't compute with what it is given of a type parameter, so that what it gives
+    /// back of it is one of the values passed: no constraint, direct or through another interface or type parameter,
+    /// is an interface of <c>System.Numerics</c>.
+    /// </summary>
+    private static bool CannotCompute(IMethodSymbol method, ITypeParameterSymbol type)
+    {
+        if (IsOfBaseLibrary(method))
+        {
+            return false;
+        }
+
+        var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<ITypeSymbol>(type.ConstraintTypes);
+        while (pending.Count > 0)
+        {
+            var constraint = pending.Pop();
+            if (!seen.Add(constraint))
+            {
+                continue;
+            }
+
+            if (constraint is ITypeParameterSymbol other)
+            {
+                foreach (var next in other.ConstraintTypes)
+                {
+                    pending.Push(next);
+                }
+            }
+            else if (constraint.AllInterfaces.Append((INamedTypeSymbol)constraint)
+                .Any(contract => contract.TypeKind == TypeKind.Interface && contract.ContainingNamespace.ToDisplayString() == "System.Numerics"))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool OnlyChooses(IMethodSymbol method) =>

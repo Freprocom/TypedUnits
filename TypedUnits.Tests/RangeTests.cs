@@ -287,4 +287,60 @@ public sealed class RangeTests
                 [Score] public double Value;
             }
             """));
+
+    [Fact]
+    public Task AGenericMethodOfTheUsersChoosesUnlessItCanCompute() => Analysis.CheckAsync(Units + """
+        interface IMine<T> : System.Numerics.IAdditionOperators<T, T, T> where T : IMine<T>;
+
+        class Box<T>(T held)
+        {
+            public T Held { get; set; } = held;
+            public T Get() => Held;
+        }
+
+        static class Pure
+        {
+            public static T Pick<T>(bool first, T a, T b) => first ? a : b;
+            public static Box<T> Boxed<T>(T held) => new(held);
+            public static T Direct<T>(T a, T b) where T : System.Numerics.INumber<T> => a + b;
+            public static T Through<T>(T a, T b) where T : System.Numerics.INumber<T>, IComparable<T> => a + b;
+            public static T Parameter<T, U>(T a, T b) where T : U where U : System.Numerics.INumber<U> => a;
+        }
+
+        static class Inherited
+        {
+            public static T Sum<T>(T a, T b) where T : IMine<T> => a + b;
+        }
+
+        struct Sized : IMine<Sized>
+        {
+            public static Sized operator +(Sized a, Sized b) => a;
+        }
+
+        class C
+        {
+            void M([Mcc<Weighted>] double score, [Size] double size, bool first)
+            {
+                var picked = Pure.Pick(first, score, score);
+                picked = -2; // TU0006
+                var held = Pure.Pick(first, score, -2); // TU0006
+                Func<bool, double, double, double> passed = Pure.Pick<double>;
+
+                var made = new Box<double>(score);
+                made.Held = -2; // TU0006
+                var got = made.Get();
+                got = -2; // TU0006
+                var boxed = Pure.Boxed(score);
+                boxed.Held = -2; // TU0006
+
+                var direct = Pure.Direct(score, score);
+                direct = -2;
+                var through = Pure.Through(score, score);
+                through = -2;
+                var parameter = Pure.Parameter<double, double>(score, score);
+                parameter = -2;
+                var constant = Pure.Direct(score, -2);
+            }
+        }
+        """);
 }
