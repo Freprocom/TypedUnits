@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -11,7 +12,9 @@ internal sealed class MemberState(
     Dictionary<IOperation, UnitValue> values,
     LocalUnits locals,
     UnitChecks checks,
-    ISymbol owner)
+    ISymbol owner,
+    Relabels relabels,
+    CancellationToken cancellation)
 {
     public UnitSymbols Symbols { get; } = symbols;
 
@@ -22,6 +25,10 @@ internal sealed class MemberState(
     public UnitChecks Checks { get; } = checks;
 
     public ISymbol Owner { get; } = owner;
+
+    public Relabels Relabels { get; } = relabels;
+
+    public CancellationToken Cancellation { get; } = cancellation;
 
     private readonly Dictionary<IOperation, List<Operand>> _returns = [];
 

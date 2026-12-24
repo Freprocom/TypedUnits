@@ -18,11 +18,11 @@ internal sealed class MemberAnalysis
     private readonly MemberState _member;
     private readonly OperationValues _evaluation;
 
-    public MemberAnalysis(OperationBlockAnalysisContext context, UnitSymbols symbols, DeclaredUnits declared)
+    public MemberAnalysis(OperationBlockAnalysisContext context, UnitSymbols symbols, DeclaredUnits declared, Relabels relabels)
     {
         _context = context;
         _checks = new UnitChecks(context.ReportDiagnostic);
-        _member = new MemberState(symbols, declared, _values, _locals, _checks, context.OwningSymbol);
+        _member = new MemberState(symbols, declared, _values, _locals, _checks, context.OwningSymbol, relabels, context.CancellationToken);
         _evaluation = new OperationValues(_member);
     }
 

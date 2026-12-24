@@ -135,6 +135,16 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         other.Value.Unit.ToString(),
         Declarations(other));
 
+    public void Unexplained(Operand value, string unit, IOperation at) => Report(
+        Diagnostics.UnexplainedChange,
+        at,
+        value.Value.Origins,
+        value.Name,
+        value.Value.Unit.ToString(),
+        Declarations(value),
+        unit,
+        Diagnostics.HowToExplain);
+
     /// <summary>Where the unit of an operand was declared. An operand named as its declaration is not named again.</summary>
     private static string Declarations(Operand operand)
     {

@@ -206,9 +206,17 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return receiver.Value;
         }
 
-        if (receiver.Value.IsKnown && !receiver.Value.Unit.SameAs(given.Unit))
+        var changes = receiver.Value.IsKnown && !receiver.Value.Unit.SameAs(given.Unit);
+
+        // A reason beside a number of a reported mix isn't reported as well.
+        if (!changes && receiver.Value.Kind != UnitKind.Failed)
         {
-            member.Checks.Different(receiver, new Operand(given, invocation), receiver.Operation);
+            return given;
+        }
+
+        if (!member.Relabels.Explain(invocation.Syntax, member.Cancellation) && changes)
+        {
+            member.Checks.Unexplained(receiver, given.Unit.ToString(), invocation);
             return UnitValue.Failed;
         }
 

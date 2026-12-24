@@ -15,7 +15,11 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
     internal int Passes => Volatile.Read(ref _passes);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        ImmutableArray.Create(Diagnostics.DifferentUnits, Diagnostics.MissingUnit);
+        ImmutableArray.Create(
+            Diagnostics.DifferentUnits,
+            Diagnostics.MissingUnit,
+            Diagnostics.UnusedReason,
+            Diagnostics.UnexplainedChange);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -30,7 +34,10 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             }
 
             var declared = new DeclaredUnits(symbols, start.Compilation);
-            start.RegisterOperationBlockAction(block => Interlocked.Add(ref _passes, new MemberAnalysis(block, symbols, declared).Run()));
+            var relabels = new Relabels();
+            start.RegisterOperationBlockAction(
+                block => Interlocked.Add(ref _passes, new MemberAnalysis(block, symbols, declared, relabels).Run()));
+            start.RegisterCompilationEndAction(relabels.ReportUnused);
         });
     }
 }

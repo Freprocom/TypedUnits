@@ -47,7 +47,7 @@ public sealed class CallTests
                 m = m.As<Metre>();
                 _ = count.As<Count<Row>>() + 1;
                 s = p.As<Metre>(); // TU0001
-                _ = s.As<Metre>(); // TU0001
+                _ = s.As<Metre>(); // TU0005
             }
         }
         """);
