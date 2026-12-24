@@ -9,19 +9,24 @@ internal sealed class UnitSymbols
     private readonly INamedTypeSymbol _unit;
     private readonly INamedTypeSymbol? _per;
     private readonly INamedTypeSymbol? _times;
+    private readonly INamedTypeSymbol? _plain;
 
     private UnitSymbols(Compilation compilation, INamedTypeSymbol unit)
     {
         _unit = unit;
         _per = compilation.GetTypeByMetadataName("TypedUnits.Per`2");
         _times = compilation.GetTypeByMetadataName("TypedUnits.Times`2");
+        _plain = compilation.GetTypeByMetadataName("TypedUnits.Plain");
         Same = compilation.GetTypeByMetadataName("TypedUnits.Same");
+        StrictUnits = compilation.GetTypeByMetadataName("TypedUnits.StrictUnitsAttribute");
         Extensions = compilation.GetTypeByMetadataName("TypedUnits.UnitExtensions");
     }
 
     public INamedTypeSymbol? Same { get; }
 
     public INamedTypeSymbol? Extensions { get; }
+
+    public INamedTypeSymbol? StrictUnits { get; }
 
     public static UnitSymbols? Find(Compilation compilation)
     {
@@ -42,6 +47,8 @@ internal sealed class UnitSymbols
         return false;
     }
 
+    public bool IsPlain(ITypeSymbol? type) => SymbolEqualityComparer.Default.Equals(type, _plain);
+
     public bool IsSame(ITypeSymbol? type) => SymbolEqualityComparer.Default.Equals(type, Same);
 
     /// <summary>Takes <c>Per</c> and <c>Times</c> apart into the units they are made of.</summary>
@@ -59,7 +66,7 @@ internal sealed class UnitSymbols
                 pending.Push((composite.TypeArguments[0], exponent));
                 pending.Push((composite.TypeArguments[1], isPer ? -exponent : exponent));
             }
-            else
+            else if (!IsPlain(type))
             {
                 product = product.Multiply(UnitProduct.Atom(type), exponent);
             }

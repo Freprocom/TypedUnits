@@ -62,18 +62,25 @@ internal static partial class Analysis
         Assert.Equal(expected.Order().Distinct(), actual.Order().Distinct());
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> DiagnoseAsync((string Path, string Source)[] files, MetadataReference[] libraries)
+    private static async Task<ImmutableArray<Diagnostic>> DiagnoseAsync(
+        (string Path, string Source)[] files,
+        MetadataReference[] libraries,
+        OutputKind kind = OutputKind.DynamicallyLinkedLibrary)
     {
-        var compilation = Compile("Tested", libraries, files);
+        var compilation = Compile("Tested", libraries, kind, files);
         var analyzed = compilation.WithAnalyzers([new UnitsAnalyzer()]);
         return await analyzed.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>What the analyzer says about a program that is built to be run.</summary>
+    public static Task<ImmutableArray<Diagnostic>> DiagnoseProgramAsync(string source) =>
+        DiagnoseAsync([("Program.cs", source)], [], OutputKind.ConsoleApplication);
 
     /// <summary>How many passes over the members of the source the analyzer needed, and how long it ran.</summary>
     public static async Task<(int Passes, TimeSpan Time)> MeasureAsync(string source)
     {
         var analyzer = new UnitsAnalyzer();
-        var compilation = Compile("Tested", [], ("Prelude.cs", Prelude), ("Test.cs", source));
+        var compilation = Compile("Tested", [], OutputKind.DynamicallyLinkedLibrary, ("Prelude.cs", Prelude), ("Test.cs", source));
         var clock = Stopwatch.StartNew();
         await compilation.WithAnalyzers([analyzer]).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
         return (analyzer.Passes, clock.Elapsed);
@@ -83,18 +90,22 @@ internal static partial class Analysis
     public static MetadataReference Library(string name, string source)
     {
         using var image = new MemoryStream();
-        var result = Compile(name, [], ("Library.cs", source)).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+        var result = Compile(name, [], OutputKind.DynamicallyLinkedLibrary, ("Library.cs", source)).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
         return MetadataReference.CreateFromImage(image.ToArray());
     }
 
-    private static CSharpCompilation Compile(string name, MetadataReference[] libraries, params (string Path, string Source)[] files)
+    private static CSharpCompilation Compile(
+        string name,
+        MetadataReference[] libraries,
+        OutputKind kind,
+        params (string Path, string Source)[] files)
     {
         var compilation = CSharpCompilation.Create(
             name,
             files.Select(file => CSharpSyntaxTree.ParseText(file.Source, path: file.Path, cancellationToken: TestContext.Current.CancellationToken)),
             References.AddRange(libraries),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(kind, nullableContextOptions: NullableContextOptions.Enable));
         var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         Assert.Empty(errors);

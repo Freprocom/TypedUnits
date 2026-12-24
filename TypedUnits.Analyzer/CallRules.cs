@@ -185,7 +185,11 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var held = member.OperandOf(argument.Value);
 
         // A ref parameter is read as well as written, so a unit on either side asks the other for it.
-        if (held.Value.IsKnown)
+        if (held.Value.IsKnown && parameter.Value.IsDeclaredPlain && argument.Parameter?.RefKind == RefKind.Ref)
+        {
+            member.Checks.Require(held, parameter, argument.Value);
+        }
+        else if (held.Value.IsKnown)
         {
             member.Checks.Require(parameter, held, argument.Value);
         }
@@ -216,7 +220,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
         if (!member.Relabels.Explain(invocation.Syntax, member.Cancellation) && changes)
         {
-            member.Checks.Unexplained(receiver, given.Unit.ToString(), invocation);
+            member.Checks.Unexplained(receiver, given.UnitName, invocation);
             return UnitValue.Failed;
         }
 
@@ -250,7 +254,16 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             member.Locals.OfferFromUse(destination.Local, source.Value);
         }
 
-        member.Checks.Unify([source, member.OperandOf(both[1])]);
+        var target = member.OperandOf(both[1]);
+        if (target.Value.IsDeclaredPlain)
+        {
+            member.Checks.Require(source, target, target.Operation);
+        }
+        else
+        {
+            member.Checks.Unify([source, target]);
+        }
+
         return UnitValue.Plain;
     }
 
@@ -269,6 +282,17 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             .ToArray();
         foreach (var target in numbers.Where(argument => argument.Parameter?.RefKind == RefKind.Ref))
         {
+            // What is declared Plain takes no unit from the others.
+            if (member.ValueOf(target.Value).IsDeclaredPlain)
+            {
+                foreach (var other in numbers.Where(other => other != target))
+                {
+                    member.Checks.Require(member.OperandOf(other.Value), member.OperandOf(target.Value), other.Value);
+                }
+
+                return UnitValue.Plain;
+            }
+
             foreach (var other in numbers.Where(other => other != target))
             {
                 member.Offer(target.Value, member.ValueOf(other.Value));

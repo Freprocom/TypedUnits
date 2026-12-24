@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -17,7 +18,17 @@ internal static class Numbers
     /// Whether a unit on this type says something: a number, an array, a collection or a generic type that has one
     /// among its parts. A type parameter or <c>dynamic</c> might be a number.
     /// </summary>
-    public static bool CanHold(ITypeSymbol type)
+    public static bool CanHold(ITypeSymbol type) =>
+        Any(type, part => IsNumber(part) || part.TypeKind is TypeKind.TypeParameter or TypeKind.Dynamic, _ => true);
+
+    /// <summary>
+    /// Whether a type is a number or holds one. A type parameter stands for whatever it is given, and a delegate only
+    /// takes and returns numbers.
+    /// </summary>
+    public static bool Holds(ITypeSymbol type) =>
+        Any(type, part => part.TypeKind != TypeKind.TypeParameter && IsNumber(part), part => part.TypeKind != TypeKind.Delegate);
+
+    private static bool Any(ITypeSymbol type, Func<ITypeSymbol, bool> wanted, Func<ITypeSymbol, bool> entered)
     {
         var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         var pending = new Stack<ITypeSymbol>();
@@ -25,12 +36,12 @@ internal static class Numbers
         while (pending.Count > 0)
         {
             var part = pending.Pop();
-            if (IsNumber(part) || part.TypeKind is TypeKind.TypeParameter or TypeKind.Dynamic)
+            if (wanted(part))
             {
                 return true;
             }
 
-            if (seen.Add(part))
+            if (entered(part) && seen.Add(part))
             {
                 foreach (var inner in Parts(part))
                 {

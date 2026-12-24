@@ -28,6 +28,14 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor UndeclaredBoundary = new(
+        "TU0003",
+        "A number at a boundary has no unit",
+        "{0} is {1} without a unit. This assembly uses StrictUnits.",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor UnusedReason = new(
         "TU0004",
         "A comment explains no change of unit",

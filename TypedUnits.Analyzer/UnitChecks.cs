@@ -20,7 +20,7 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
 
     /// <summary>A declared target. A message names it as its declaration does.</summary>
     public static Operand Declared(UnitValue unit, IOperation operation, string name) =>
-        new(unit, operation, unit.IsKnown ? unit.Origins[0].Description : name);
+        new(unit, operation, unit.Origins.IsEmpty ? name : unit.Origins[0].Description);
 }
 
 /// <summary>Says whether units fit each other, and reports the ones that don't once reporting is on.</summary>
@@ -78,12 +78,12 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
     }
 
     /// <summary>
-    /// Holds a value against a target with a unit. A target without one asks for nothing. Returns
-    /// whether the value fits.
+    /// Holds a value against a target with a unit, or one declared <c>Plain</c>, which takes none. Any other target
+    /// asks for nothing. Returns whether the value fits.
     /// </summary>
     public bool Require(Operand value, Operand target, IOperation at)
     {
-        if (!target.Value.IsKnown)
+        if (!target.Value.IsKnown && !target.Value.IsDeclaredPlain)
         {
             return true;
         }
@@ -100,7 +100,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
             return fits;
         }
 
-        if (value.Value.Kind == UnitKind.Plain)
+        if (value.Value.Kind == UnitKind.Plain && target.Value.IsKnown)
         {
             Missing(value, target, at);
             return false;
@@ -120,10 +120,10 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         at,
         value.Value.Origins.Concat(other.Value.Origins),
         value.Name,
-        value.Value.Unit.ToString(),
+        value.Value.UnitName,
         Declarations(value),
         other.Name,
-        other.Value.Unit.ToString(),
+        other.Value.UnitName,
         Declarations(other));
 
     public void Missing(Operand value, Operand other, IOperation at) => Report(

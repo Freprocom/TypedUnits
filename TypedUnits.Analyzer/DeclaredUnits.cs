@@ -115,7 +115,13 @@ internal sealed class DeclaredUnits
     private UnitValue? FromAttributes(ISymbol symbol, System.Collections.Immutable.ImmutableArray<AttributeData> attributes, string description)
     {
         var unit = attributes.Select(attribute => attribute.AttributeClass).FirstOrDefault(_symbols.IsUnit);
-        return unit is null ? null : UnitValue.Known(_symbols.Expand(unit), OriginOf(symbol, description));
+        if (unit is null)
+        {
+            return null;
+        }
+
+        var origin = OriginOf(symbol, description);
+        return _symbols.IsPlain(unit) ? UnitValue.DeclaredPlain(origin) : UnitValue.Known(_symbols.Expand(unit), origin);
     }
 
     private Origin OriginOf(ISymbol symbol, string description) =>

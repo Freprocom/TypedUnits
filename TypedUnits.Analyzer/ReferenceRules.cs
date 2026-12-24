@@ -11,8 +11,17 @@ internal sealed class ReferenceRules(MemberState member)
             ? own
             : reference.Field.CorrespondingTupleField is { } element && member.ValueOf(reference.Instance) is { Kind: UnitKind.Grouped } group
             ? group.Part(element.Name)
-            : member.Declared.Of(reference.Field)
-        ?? (reference.Field.HasConstantValue ? UnitValue.Constant : UnitValue.Plain);
+            : OfField(reference.Field);
+
+    private UnitValue OfField(IFieldSymbol field)
+    {
+        var declared = member.Declared.Of(field);
+
+        // A constant declared Plain is a constant still.
+        return field.HasConstantValue && (declared is null || declared.IsDeclaredPlain)
+            ? UnitValue.Constant
+            : declared ?? UnitValue.Plain;
+    }
 
     public UnitValue Property(IPropertyReferenceOperation reference)
     {

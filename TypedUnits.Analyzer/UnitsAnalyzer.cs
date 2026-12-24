@@ -18,6 +18,7 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
         ImmutableArray.Create(
             Diagnostics.DifferentUnits,
             Diagnostics.MissingUnit,
+            Diagnostics.UndeclaredBoundary,
             Diagnostics.UnusedReason,
             Diagnostics.UnexplainedChange);
 
@@ -38,6 +39,7 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             start.RegisterOperationBlockAction(
                 block => Interlocked.Add(ref _passes, new MemberAnalysis(block, symbols, declared, relabels).Run()));
             start.RegisterCompilationEndAction(relabels.ReportUnused);
+            StrictRules.Register(start, symbols, declared);
         });
     }
 }

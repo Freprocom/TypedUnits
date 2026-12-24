@@ -41,6 +41,13 @@ internal sealed class WriteRules(MemberState member)
             return target.Value;
         }
 
+        // What is declared Plain takes no number with a unit, however it is put in.
+        if (target.Value.IsDeclaredPlain && value.Value.IsKnown)
+        {
+            member.Checks.Require(value, target, value.Operation);
+            return UnitValue.Failed;
+        }
+
         switch (assignment.OperatorKind)
         {
             case BinaryOperatorKind.Add:

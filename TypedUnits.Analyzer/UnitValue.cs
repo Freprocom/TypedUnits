@@ -54,6 +54,12 @@ internal sealed class UnitValue
 
     public bool IsKnown => Kind == UnitKind.Known;
 
+    /// <summary>A declaration that says <c>Plain</c>: a plain number that no unit may be put into.</summary>
+    public bool IsDeclaredPlain => Kind == UnitKind.Plain && !Origins.IsEmpty;
+
+    /// <summary>How a message writes the unit.</summary>
+    public string UnitName => Unit.IsEmpty ? "Plain" : Unit.ToString();
+
     /// <summary>Whether there is a unit to hand on: its own, or an element's.</summary>
     public bool CarriesUnits => Kind is UnitKind.Known or UnitKind.Grouped;
 
@@ -85,6 +91,9 @@ internal sealed class UnitValue
     public static UnitValue Known(UnitProduct unit, ImmutableArray<Origin> origins) =>
         unit.IsEmpty ? Plain : new UnitValue(UnitKind.Known, unit, origins);
 
+    public static UnitValue DeclaredPlain(Origin origin) =>
+        new(UnitKind.Plain, UnitProduct.Empty, ImmutableArray.Create(origin));
+
     public static UnitValue PendingOn(LocalUnits.Local local) => new(UnitKind.Pending, UnitProduct.Empty, ImmutableArray<Origin>.Empty, local);
 
     /// <summary>The pending value of an operation on these: it waits for what its pending operands wait for.</summary>
@@ -114,8 +123,11 @@ internal sealed class UnitValue
 
         return Kind == UnitKind.Constant && other.Kind == UnitKind.Constant
             ? Constant
-            : Known(Unit.Multiply(other.Unit, power), Origins.Concat(other.Origins).Distinct().ToImmutableArray());
+            : Known(Unit.Multiply(other.Unit, power), FactorOrigins.Concat(other.FactorOrigins).Distinct().ToImmutableArray());
     }
+
+    /// <summary>A factor declared <c>Plain</c> isn't where the unit of a product comes from.</summary>
+    private IEnumerable<Origin> FactorOrigins => IsDeclaredPlain ? [] : Origins;
 
     public UnitValue Root(int degree)
     {
