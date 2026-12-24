@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace TypedUnits.Analyzer;
 
@@ -83,6 +85,11 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
     /// </summary>
     public bool Require(Operand value, Operand target, IOperation at)
     {
+        if (target.Value.Kind == UnitKind.Grouped)
+        {
+            return RequireParts(value, target, at);
+        }
+
         if (!target.Value.IsKnown && !target.Value.IsDeclaredPlain)
         {
             return true;
@@ -115,6 +122,32 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         return true;
     }
 
+    /// <summary>A group written into a group is held against it element by element.</summary>
+    private bool RequireParts(Operand value, Operand target, IOperation at)
+    {
+        if (value.Value.Kind != UnitKind.Grouped)
+        {
+            return true;
+        }
+
+        var literal = OperationTree.WithoutConversions(value.Operation) as ITupleOperation;
+        var fits = true;
+        foreach (var part in target.Value.Parts.OrderBy(part => part.Key, StringComparer.Ordinal))
+        {
+            var written = literal is null
+                ? new Operand(value.Value.Part(part.Key), value.Operation, PartName(value.Operation, part.Key))
+                : new Operand(value.Value.Part(part.Key), literal.Elements[IndexOf(part.Key)]);
+            var held = new Operand(part.Value, target.Operation, PartName(target.Operation, part.Key));
+            fits &= Require(written, held, literal is null ? at : written.Operation);
+        }
+
+        return fits;
+    }
+
+    private static int IndexOf(string element) => int.Parse(element.Substring("Item".Length), CultureInfo.InvariantCulture) - 1;
+
+    private static string PartName(IOperation whole, string part) => "'" + TextOf(whole) + "." + part + "'";
+
     public void Different(Operand value, Operand other, IOperation at) => Report(
         Diagnostics.DifferentUnits,
         at,
@@ -142,8 +175,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         value.Name,
         value.Value.Unit.ToString(),
         Declarations(value),
-        unit,
-        Diagnostics.HowToExplain);
+        unit);
 
     /// <summary>A member's own unit that isn't the one of a declaration it overrides or implements.</summary>
     public static Diagnostic Redeclared(Location name, UnitValue own, UnitValue inherited) => Diagnostic.Create(

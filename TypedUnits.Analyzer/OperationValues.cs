@@ -26,7 +26,22 @@ internal sealed class OperationValues
         _patterns = new PatternRules(member);
     }
 
-    public void Enter(IAnonymousFunctionOperation lambda) => _generics.Enter(lambda);
+    /// <summary>The step before the body of a lambda or a loop: its parameters or variables take their units.</summary>
+    public void Enter(IOperation operation)
+    {
+        switch (operation)
+        {
+            case IAnonymousFunctionOperation lambda:
+                _generics.Enter(lambda);
+                break;
+            case IForEachLoopOperation loop:
+                _writes.ForEach(loop);
+                break;
+            case IForLoopOperation loop:
+                _writes.For(loop);
+                break;
+        }
+    }
 
     public UnitValue Evaluate(IOperation operation) => operation switch
     {
@@ -78,8 +93,6 @@ internal sealed class OperationValues
         IPropertyInitializerOperation initializer => _writes.Initializer(initializer, initializer.InitializedProperties, "property"),
         IParameterInitializerOperation initializer => _writes.ParameterDefault(initializer),
         IReturnOperation returned => _writes.Return(returned),
-        IForEachLoopOperation loop => _writes.ForEach(loop),
-        IForLoopOperation loop => _writes.For(loop),
         IArgumentOperation argument => _calls.Argument(argument),
         IInvocationOperation invocation => _calls.Invocation(invocation),
 

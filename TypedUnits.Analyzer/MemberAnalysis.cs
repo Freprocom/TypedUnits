@@ -60,7 +60,7 @@ internal sealed class MemberAnalysis
             _context.CancellationToken.ThrowIfCancellationRequested();
             if (entering)
             {
-                _evaluation.Enter((IAnonymousFunctionOperation)operation);
+                _evaluation.Enter(operation);
             }
             else
             {
@@ -72,6 +72,12 @@ internal sealed class MemberAnalysis
     /// <summary>A tuple local whose elements are written takes the unit of each on its own.</summary>
     private void SplitLocals(IOperation operation)
     {
+        if (operation is IAssignmentOperation { Value: { } value } write and not ICompoundAssignmentOperation
+            && OperationTree.WithoutConversions(value) is ITupleOperation literal)
+        {
+            SplitByLiteral(write.Target, literal);
+        }
+
         var written = operation switch
         {
             IDeconstructionAssignmentOperation assignment => OperationTree.Descendants(assignment.Target),
@@ -84,6 +90,31 @@ internal sealed class MemberAnalysis
             if (OperationTree.TupleElement(WriteRules.Container(target) ?? target) is { } element)
             {
                 _locals.Split(element.Local, element.Path);
+            }
+        }
+    }
+
+    /// <summary>A tuple literal written to a tuple local writes each of its elements, the nested ones too.</summary>
+    private void SplitByLiteral(IOperation target, ITupleOperation literal)
+    {
+        if (OperationTree.TupleTarget(target) is not { } written)
+        {
+            return;
+        }
+
+        var pending = new Stack<(IReadOnlyList<string> Path, ITupleOperation Literal)>();
+        pending.Push((written.Path, literal));
+        while (pending.Count > 0)
+        {
+            var (path, tuple) = pending.Pop();
+            for (var i = 0; i < tuple.Elements.Length; i++)
+            {
+                IReadOnlyList<string> element = [.. path, "Item" + (i + 1)];
+                _locals.Split(written.Local, element);
+                if (OperationTree.WithoutConversions(tuple.Elements[i]) is ITupleOperation nested)
+                {
+                    pending.Push((element, nested));
+                }
             }
         }
     }

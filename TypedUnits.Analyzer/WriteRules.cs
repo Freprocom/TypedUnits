@@ -17,7 +17,7 @@ internal sealed class WriteRules(MemberState member)
         }
 
         var local = declarator.Symbol;
-        member.Locals.Offer(local, member.ValueOf(value));
+        OfferToLocal(local, [], value);
         if (!local.IsConst)
         {
             member.Checks.Require(member.OperandOf(value), new Operand(member.Locals[local], declarator, "'" + local.Name + "'"), value);
@@ -92,6 +92,7 @@ internal sealed class WriteRules(MemberState member)
             var parts = source is ITupleOperation tuple
                 ? tuple.Elements.Select(element => (member.OperandOf(element), element.Type)).ToArray()
                 : value.Value.Kind == UnitKind.Grouped ? PartsOfGroup(value, targets.Elements.Length)
+                : value.Value.IsKnown && valueType is INamedTypeSymbol { IsTupleType: true } known ? PartsOfKnown(value, known)
                 : PartsOfPair(value, valueType);
             for (var i = parts.Length - 1; i >= 0; i--)
             {
@@ -103,6 +104,12 @@ internal sealed class WriteRules(MemberState member)
     private static (Operand, ITypeSymbol?)[] PartsOfGroup(Operand group, int count) =>
         Enumerable.Range(1, count)
             .Select(i => (new Operand(group.Value.Part("Item" + i), group.Operation), (ITypeSymbol?)null))
+            .ToArray();
+
+    /// <summary>The unit of a tuple describes all its numbers, those of its elements too.</summary>
+    private static (Operand, ITypeSymbol?)[] PartsOfKnown(Operand tuple, INamedTypeSymbol type) =>
+        type.TupleElements
+            .Select(element => (new Operand(Numbers.CanHold(element.Type) ? tuple.Value : UnitValue.Plain, tuple.Operation), (ITypeSymbol?)element.Type))
             .ToArray();
 
     /// <summary>The unit of a key and value pair is that of the one its numbers are in; the other has none.</summary>
@@ -169,7 +176,7 @@ internal sealed class WriteRules(MemberState member)
         return UnitValue.Plain;
     }
 
-    public UnitValue ForEach(IForEachLoopOperation loop)
+    public void ForEach(IForEachLoopOperation loop)
     {
         // An array is read through a conversion to the untyped IEnumerable.
         var collection = loop.Collection is IConversionOperation { IsImplicit: true } conversion ? conversion.Operand : loop.Collection;
@@ -185,16 +192,14 @@ internal sealed class WriteRules(MemberState member)
                 new Operand(elements, collection),
                 collection.Type is { } listing ? TypeParameters.ElementOf(listing) : null);
         }
-
-        return UnitValue.Plain;
     }
 
     /// <summary>A loop counter counts what the loop's condition compares it with.</summary>
-    public UnitValue For(IForLoopOperation loop)
+    public void For(IForLoopOperation loop)
     {
         if (loop.Condition is null)
         {
-            return UnitValue.Plain;
+            return;
         }
 
         var counters = new HashSet<ILocalSymbol>(
@@ -208,8 +213,6 @@ internal sealed class WriteRules(MemberState member)
                 Count(comparison.RightOperand, comparison.LeftOperand, counters);
             }
         }
-
-        return UnitValue.Plain;
     }
 
     private void Count(IOperation counter, IOperation limit, HashSet<ILocalSymbol> counters)
@@ -244,10 +247,47 @@ internal sealed class WriteRules(MemberState member)
 
     private UnitValue Write(IOperation target, Operand value)
     {
-        Offer(target, value.Value);
+        if (OperationTree.TupleTarget(target) is { } tuple)
+        {
+            OfferToLocal(tuple.Local, tuple.Path, value.Operation);
+        }
+        else
+        {
+            Offer(target, value.Value);
+        }
+
         var held = member.OperandOf(target);
         var fits = member.Checks.Require(value, held, value.Operation);
         return fits ? held.Value : UnitValue.Failed;
+    }
+
+    /// <summary>
+    /// Offers a local, or an element of it, what is written there. A tuple literal offers each element of a split
+    /// local its own part, so one element that isn't worked out yet doesn't hold back the others.
+    /// </summary>
+    private void OfferToLocal(ILocalSymbol local, IReadOnlyList<string> path, IOperation value)
+    {
+        var pending = new Stack<(IReadOnlyList<string> Path, IOperation Value)>();
+        pending.Push((path, value));
+        while (pending.Count > 0)
+        {
+            var (at, written) = pending.Pop();
+            if (OperationTree.WithoutConversions(written) is ITupleOperation literal && member.Locals.IsSplit(local, at))
+            {
+                for (var i = literal.Elements.Length - 1; i >= 0; i--)
+                {
+                    pending.Push(([.. at, "Item" + (i + 1)], literal.Elements[i]));
+                }
+            }
+            else if (at.Count == 0)
+            {
+                member.Locals.Offer(local, member.ValueOf(written));
+            }
+            else
+            {
+                member.Locals.Offer(local, at, member.ValueOf(written));
+            }
+        }
     }
 
     private void Offer(IOperation target, UnitValue value)

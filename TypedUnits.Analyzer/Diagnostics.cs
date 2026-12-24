@@ -6,12 +6,6 @@ internal static class Diagnostics
 {
     private const string Category = "TypedUnits";
 
-    /// <summary>
-    /// The end of TU0005's message. It's an argument because a message format of two sentences must end with a
-    /// period, and here one would read as part of the comment to write.
-    /// </summary>
-    public const string HowToExplain = ". Write why in a comment: // Unit change: <reason>";
-
     public static readonly DiagnosticDescriptor DifferentUnits = new(
         "TU0001",
         "Different units are mixed",
@@ -48,7 +42,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor UnexplainedChange = new(
         "TU0005",
         "A change of unit has no written reason",
-        "As changes {0} from {1} ({2}) to {3}{4}",
+        "As changes {0} from {1} ({2}) to {3} without a written reason in a comment '// Unit change: <reason>'",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

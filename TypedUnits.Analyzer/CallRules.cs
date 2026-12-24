@@ -229,13 +229,16 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
     /// <summary>A call that copies numbers from one container to another without a type parameter to say so.</summary>
     private static bool IsCopy(IOperation? operation) =>
-        operation is IInvocationOperation { TargetMethod: { Name: "Copy" or "ConstrainedCopy" or "CopyTo" } method }
+        operation is IInvocationOperation { TargetMethod: { Name: "Copy" or "ConstrainedCopy" or "BlockCopy" or "CopyTo" or "TryCopyTo" } method }
         && method.ContainingType.OriginalDefinition.ToDisplayString() is var type
-        && (method.Name == "CopyTo"
-            ? type is "System.Array" or "System.Span<T>" or "System.ReadOnlySpan<T>" or "System.Memory<T>"
+        && method.Name switch
+        {
+            "CopyTo" or "TryCopyTo" => type is "System.Array" or "System.Span<T>" or "System.ReadOnlySpan<T>" or "System.Memory<T>"
                 or "System.ReadOnlyMemory<T>" or "System.Collections.Generic.List<T>"
-                or "System.Collections.Generic.ICollection<T>"
-            : type == "System.Array");
+                or "System.Collections.Generic.ICollection<T>",
+            "BlockCopy" => type == "System.Buffer",
+            _ => type == "System.Array",
+        };
 
     /// <summary>The source and the destination must fit each other, and a local destination takes the source's unit.</summary>
     private UnitValue Copy(IInvocationOperation invocation)
@@ -249,7 +252,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             .Select(OperationTree.WithoutConversions)
             .ToArray();
         var source = member.OperandOf(both[0]);
-        if (both[1] is ILocalReferenceOperation destination)
+        if (OperationTree.Behind(both[1]) is ILocalReferenceOperation destination)
         {
             member.Locals.OfferFromUse(destination.Local, source.Value);
         }

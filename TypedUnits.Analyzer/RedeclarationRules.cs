@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -13,6 +14,7 @@ internal sealed class RedeclarationRules(DeclaredUnits declared)
         var rules = new RedeclarationRules(declared);
         start.RegisterSymbolAction(rules.Method, SymbolKind.Method);
         start.RegisterSymbolAction(rules.Property, SymbolKind.Property);
+        start.RegisterSymbolAction(rules.Type, SymbolKind.NamedType);
     }
 
     private void Method(SymbolAnalysisContext context)
@@ -45,6 +47,50 @@ internal sealed class RedeclarationRules(DeclaredUnits declared)
             for (var i = 0; i < property.Parameters.Length; i++)
             {
                 Compare(context, property, declared.Own(property.Parameters[i]), declared.Of(other.Parameters[i]));
+            }
+        }
+    }
+
+    /// <summary>
+    /// An interface member that a class implements with a member of a base class: a unit that member has of its own
+    /// is reported on the class, which is what says the two are one.
+    /// </summary>
+    private void Type(SymbolAnalysisContext context)
+    {
+        var type = (INamedTypeSymbol)context.Symbol;
+        if (type.TypeKind == TypeKind.Interface)
+        {
+            return;
+        }
+
+        var before = type.BaseType?.AllInterfaces ?? ImmutableArray<INamedTypeSymbol>.Empty;
+        foreach (var contracted in type.AllInterfaces.Except<INamedTypeSymbol>(before, SymbolEqualityComparer.Default)
+            .SelectMany(contract => contract.GetMembers()))
+        {
+            var implementation = type.FindImplementationForInterfaceMember(contracted);
+            if (implementation is null || implementation.ContainingType.TypeKind == TypeKind.Interface
+                || SymbolEqualityComparer.Default.Equals(implementation.ContainingType, type))
+            {
+                continue;
+            }
+
+            if (implementation is IMethodSymbol { AssociatedSymbol: null } method)
+            {
+                var other = (IMethodSymbol)contracted;
+                Compare(context, type, declared.OfReturn(method), declared.OfReturn(other));
+                for (var i = 0; i < method.Parameters.Length; i++)
+                {
+                    Compare(context, type, declared.Of(method.Parameters[i]), declared.Of(other.Parameters[i]));
+                }
+            }
+            else if (implementation is IPropertySymbol property)
+            {
+                var other = (IPropertySymbol)contracted;
+                Compare(context, type, declared.Of(property), declared.Of(other));
+                for (var i = 0; i < property.Parameters.Length; i++)
+                {
+                    Compare(context, type, declared.Of(property.Parameters[i]), declared.Of(other.Parameters[i]));
+                }
             }
         }
     }

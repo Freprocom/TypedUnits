@@ -238,7 +238,7 @@ internal sealed class GenericRules(MemberState member)
                 && parameter.OriginalDefinition.Type is not ITypeParameterSymbol
                 && TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type) is { } type
                 && units.TryGetValue(type, out var unit)
-                && OperationTree.WithoutConversions(argument.Value) is ILocalReferenceOperation local)
+                && OperationTree.Behind(argument.Value) is ILocalReferenceOperation local)
             {
                 member.Locals.OfferFromUse(local.Local, unit);
             }

@@ -53,7 +53,7 @@ internal sealed class MemberState(
     /// <summary>Gives a value to the target of a write, if that is something that takes its unit from writes.</summary>
     public void Offer(IOperation target, UnitValue value)
     {
-        switch (target)
+        switch (OperationTree.Behind(target))
         {
             case ILocalReferenceOperation local:
                 Locals.Offer(local.Local, value);

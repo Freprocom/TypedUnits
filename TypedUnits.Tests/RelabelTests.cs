@@ -117,7 +117,7 @@ public sealed class RelabelTests
 
         Assert.Equal("TU0005", diagnostic.Id);
         Assert.Equal(
-            "As changes 'x' from Count<Row> (parameter 'x', Test.cs:3) to Count<Trade>. Write why in a comment: // Unit change: <reason>",
+            "As changes 'x' from Count<Row> (parameter 'x', Test.cs:3) to Count<Trade> without a written reason in a comment '// Unit change: <reason>'",
             diagnostic.GetMessage(CultureInfo.InvariantCulture));
     }
 }

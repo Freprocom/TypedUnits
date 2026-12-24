@@ -56,6 +56,10 @@ internal sealed class LocalUnits
         }
     }
 
+    /// <summary>Whether the local, or the element at the end of the path, is split into elements.</summary>
+    public bool IsSplit(ISymbol symbol, IReadOnlyList<string> path) =>
+        path.Count == 0 ? _locals.TryGetValue(symbol, out var local) && local.Elements.Count > 0 : Find(symbol, path)?.Elements.Count > 0;
+
     /// <summary>The value of an element of a split local, or null where the local isn't split that far.</summary>
     public UnitValue? Element(ISymbol symbol, IReadOnlyList<string> path) =>
         Find(symbol, path) is { } element ? ValueOf(element) : null;
@@ -171,7 +175,9 @@ internal sealed class LocalUnits
         {
             foreach (var element in local.Elements)
             {
-                Offer(element.Value, value.Kind == UnitKind.Grouped ? value.Part(element.Key) : value);
+                Offer(element.Value, value.Kind == UnitKind.Grouped ? value.Part(element.Key)
+                    : value.IsKnown && !Numbers.CanHold(element.Value.Type) ? UnitValue.Plain
+                    : value);
             }
 
             return;

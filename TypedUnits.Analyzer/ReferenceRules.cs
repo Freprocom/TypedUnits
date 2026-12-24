@@ -11,6 +11,9 @@ internal sealed class ReferenceRules(MemberState member)
             ? own
             : reference.Field.CorrespondingTupleField is { } element && member.ValueOf(reference.Instance) is { Kind: UnitKind.Grouped } group
             ? group.Part(element.Name)
+            : reference.Field.CorrespondingTupleField is not null && Numbers.CanHold(reference.Field.Type)
+                && member.ValueOf(reference.Instance) is { IsKnown: true } whole
+            ? whole
             : OfField(reference.Field);
 
     private UnitValue OfField(IFieldSymbol field)

@@ -12,23 +12,24 @@ internal static class OperationTree
 {
     /// <summary>
     /// All operations of the blocks, each after its children and in source order otherwise. A lambda has a second
-    /// step, marked as entering, before its children.
+    /// step, marked as entering, before its children. A <c>for</c> or <c>foreach</c> loop has one before its body,
+    /// where its variable takes its unit.
     /// </summary>
     public static List<(IOperation Operation, bool Entering)> Steps(ImmutableArray<IOperation> blocks)
     {
         var steps = new List<(IOperation Operation, bool Entering)>();
-        var pending = new Stack<(IOperation Operation, bool ChildrenDone)>();
+        var pending = new Stack<(IOperation Operation, bool ChildrenDone, bool Entering)>();
         foreach (var block in blocks.Reverse())
         {
-            pending.Push((block, false));
+            pending.Push((block, false, false));
         }
 
         while (pending.Count > 0)
         {
-            var (operation, childrenDone) = pending.Pop();
-            if (childrenDone)
+            var (operation, childrenDone, entering) = pending.Pop();
+            if (childrenDone || entering)
             {
-                steps.Add((operation, false));
+                steps.Add((operation, entering));
                 continue;
             }
 
@@ -37,10 +38,15 @@ internal static class OperationTree
                 steps.Add((operation, true));
             }
 
-            pending.Push((operation, true));
+            pending.Push((operation, true, false));
+            var body = operation is IForEachLoopOperation or IForLoopOperation ? ((ILoopOperation)operation).Body : null;
             foreach (var child in operation.ChildOperations.Reverse())
             {
-                pending.Push((child, false));
+                pending.Push((child, false, false));
+                if (child == body)
+                {
+                    pending.Push((operation, false, true));
+                }
             }
         }
 
@@ -81,6 +87,41 @@ internal static class OperationTree
         path.Reverse();
         return path.Count > 0 && operation is ILocalReferenceOperation local ? (local.Local, path) : null;
     }
+
+    /// <summary>The tuple local that is written, or the element of one, with the path to it.</summary>
+    public static (ILocalSymbol Local, IReadOnlyList<string> Path)? TupleTarget(IOperation target) =>
+        target is ILocalReferenceOperation { Type.IsTupleType: true } local ? (local.Local, [])
+        : target.Type is { IsTupleType: true } ? TupleElement(target)
+        : null;
+
+    /// <summary>
+    /// The container behind views of it, such as <c>AsSpan</c>, <c>Slice</c> and <c>Memory.Span</c>: what is written
+    /// to a view is written to the container.
+    /// </summary>
+    public static IOperation Behind(IOperation operation)
+    {
+        while (true)
+        {
+            operation = WithoutConversions(operation);
+            var viewed = operation switch
+            {
+                IInvocationOperation { TargetMethod: { Name: "AsSpan" or "AsMemory" or "Slice" } method } view when IsViewing(method.ContainingType) =>
+                    view.Instance ?? view.Arguments.First(argument => argument.Parameter?.Ordinal == 0).Value,
+                IPropertyReferenceOperation { Property.Name: "Span" } view when IsViewing(view.Property.ContainingType) => view.Instance,
+                _ => null,
+            };
+            if (viewed is null)
+            {
+                return operation;
+            }
+
+            operation = viewed;
+        }
+    }
+
+    private static bool IsViewing(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString()
+        is "System.MemoryExtensions" or "System.Span<T>" or "System.ReadOnlySpan<T>" or "System.Memory<T>"
+        or "System.ReadOnlyMemory<T>" or "System.ArraySegment<T>";
 
     public static IOperation WithoutConversions(IOperation operation)
     {
