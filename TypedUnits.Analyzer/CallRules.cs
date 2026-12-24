@@ -239,7 +239,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var source = member.OperandOf(both[0]);
         if (both[1] is ILocalReferenceOperation destination)
         {
-            member.Locals.Suggest(destination.Local, source.Value);
+            member.Locals.OfferFromUse(destination.Local, source.Value);
         }
 
         member.Checks.Unify([source, member.OperandOf(both[1])]);

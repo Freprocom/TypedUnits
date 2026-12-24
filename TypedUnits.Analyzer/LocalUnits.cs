@@ -84,7 +84,7 @@ internal sealed class LocalUnits
     /// Offers a local a value from a use of it, such as a copy into it. Only its writes are waited for, so this
     /// counts only when it has something to give.
     /// </summary>
-    public void Suggest(ISymbol symbol, UnitValue value)
+    public void OfferFromUse(ISymbol symbol, UnitValue value)
     {
         if (!_locals.TryGetValue(symbol, out var local) || local.Value.CarriesUnits)
         {

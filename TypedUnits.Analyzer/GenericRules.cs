@@ -240,7 +240,7 @@ internal sealed class GenericRules(MemberState member)
                 && units.TryGetValue(type, out var unit)
                 && OperationTree.WithoutConversions(argument.Value) is ILocalReferenceOperation local)
             {
-                member.Locals.Suggest(local.Local, unit);
+                member.Locals.OfferFromUse(local.Local, unit);
             }
         }
     }
