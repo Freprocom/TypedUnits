@@ -211,4 +211,54 @@ public sealed class ExactTests
                 [Money] public decimal Balance;
             }
             """));
+
+    [Fact]
+    public Task ATypeArgumentMakesADeclarationFloating() => Analysis.CheckAsync(Units + """
+        class Box<T> where T : struct
+        {
+            [Usd] public T Value;
+            [Usd] public T Held { get; set; }
+            [Usd] public List<T> All = [];
+            [Metre] public T Length;
+
+            [return: Usd]
+            public T Get() => Value;
+
+            public void Put([Usd] T amount) => Value = amount;
+
+            public T this[[Usd] T key] => key;
+        }
+
+        class Made<T>([Usd] T opening);
+
+        static class Makes
+        {
+            [return: Usd]
+            public static T Pass<T>([Usd] T amount) => amount;
+        }
+
+        class C
+        {
+            void M(Box<double> box, Box<decimal> exact, Box<float> single, [Usd] decimal cash)
+            {
+                var a = box.Value; // TU0008
+                var b = box.Held; // TU0008
+                var c = box.All; // TU0008
+                var d = box.Length;
+                var e = box.Get(); // TU0008
+                box.Put(default); // TU0008
+                var f = box[1.0]; // TU0008
+                var g = new Made<double>(1.0); // TU0008
+                var h = Makes.Pass(1.0); // TU0008
+                var i = single.Value; // TU0008
+                var j = a + b;
+                var name = nameof(box.Value);
+
+                var k = exact.Value + exact.Held + exact.Get() + Makes.Pass(cash);
+                var keyed = exact[cash];
+                exact.Put(k);
+                var l = new Made<decimal>(k);
+            }
+        }
+        """);
 }

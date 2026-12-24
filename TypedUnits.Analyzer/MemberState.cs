@@ -97,6 +97,19 @@ internal sealed class MemberState(
         }
     }
 
+    /// <summary>
+    /// Reports the use of a declaration of an exact unit whose type is floating only as it is used here, as a type
+    /// argument makes it. One that is floating as written is reported on the declaration.
+    /// </summary>
+    public void KeepExactUse(UnitValue? declared, ITypeSymbol written, ITypeSymbol used, string name, IOperation at)
+    {
+        if (declared is { IsKnown: true } && Symbols.ExactIn(declared) is { } exact && Numbers.Floating(written) is null
+            && Numbers.Floating(used) is { } floating && OperationTree.Ancestor<INameOfOperation>(at) is null)
+        {
+            Checks.Inexact(new Operand(declared, at, name), floating, exact, at);
+        }
+    }
+
     /// <summary>What is computed in place, as by <c>+=</c> or <c>++</c>, stays in no range.</summary>
     public void DropRange(IOperation target)
     {

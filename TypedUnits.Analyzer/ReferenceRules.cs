@@ -6,7 +6,17 @@ namespace TypedUnits.Analyzer;
 /// <summary>The units of references to fields, properties, parameters and locals.</summary>
 internal sealed class ReferenceRules(MemberState member)
 {
-    public UnitValue Field(IFieldReferenceOperation reference) =>
+    public UnitValue Field(IFieldReferenceOperation reference)
+    {
+        var field = reference.Field;
+        member.KeepExactUse(
+            member.Declared.Of(field), field.OriginalDefinition.Type, field.Type, "field '" + Qualified(field) + "'", reference);
+        return ValueOf(reference);
+    }
+
+    private static string Qualified(ISymbol symbol) => symbol.ContainingType.Name + "." + symbol.Name;
+
+    private UnitValue ValueOf(IFieldReferenceOperation reference) =>
         OperationTree.TupleElement(reference) is { } split && member.Locals.Element(split.Local, split.Path) is { } own
             ? own
             : reference.Field.CorrespondingTupleField is { } element && member.ValueOf(reference.Instance) is { Kind: UnitKind.Grouped } group
@@ -34,7 +44,10 @@ internal sealed class ReferenceRules(MemberState member)
             return group.Part(property.Name);
         }
 
-        return member.Declared.Of(property)
+        var declared = member.Declared.Of(property);
+        member.KeepExactUse(
+            declared, property.OriginalDefinition.Type, property.Type, "property '" + Qualified(property) + "'", reference);
+        return declared
             ?? (reference.Instance is not null
                 && TypeParameters.IsOfReceiver(property.OriginalDefinition.Type, property.Type, property.ContainingType)
                 ? member.ValueOf(reference.Instance)

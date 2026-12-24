@@ -26,6 +26,8 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return value;
         }
 
+        member.KeepExactUse(
+            declared, parameter.OriginalDefinition.Type, parameter.Type, "parameter '" + parameter.Name + "'", argument);
         var (unit, name) = (declared, "parameter '" + parameter.Name + "'");
         if (unit is null && Receiver(argument) is { } receiver
             && TypeParameters.IsOfReceiver(parameter.OriginalDefinition.Type, parameter.Type, parameter.ContainingType))
@@ -93,7 +95,10 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return number;
         }
 
-        return member.Declared.OfReturn(method) ?? generic ?? UnitValue.Plain;
+        var declared = member.Declared.OfReturn(method);
+        member.KeepExactUse(
+            declared, method.OriginalDefinition.ReturnType, method.ReturnType, "return value of '" + method.Name + "'", invocation);
+        return declared ?? generic ?? UnitValue.Plain;
     }
 
     /// <summary>
