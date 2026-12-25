@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -74,6 +75,7 @@ internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declar
         var property = (IPropertySymbol)context.Symbol;
         Report(context, property.Parameters.SelectMany(Parameter));
         Report(context, declared.OnAccessors(property).Select(Reported));
+        Report(context, OnBackingField(property, context.CancellationToken).Select(Reported));
         Report(context, Readable(property.GetAttributes(), property.Type, "property '" + Qualified(property) + "'"));
 
         // The property of a record's positional parameter is reported on the parameter.
@@ -86,6 +88,28 @@ internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declar
                 property,
                 "property '" + Qualified(property) + "'"));
         }
+    }
+
+    /// <summary>
+    /// The units on the backing field of an auto-property, where nothing reads them. A property whose accessors name
+    /// the field with <c>field</c> reads them there.
+    /// </summary>
+    private IEnumerable<(AttributeData Unit, string Place, string Why)> OnBackingField(
+        IPropertySymbol property,
+        CancellationToken cancellation)
+    {
+        if (property.DeclaringSyntaxReferences.Any(declaration =>
+            declaration.GetSyntax(cancellation).DescendantNodes().OfType<FieldExpressionSyntax>().Any()))
+        {
+            return [];
+        }
+
+        return property.ContainingType.GetMembers()
+            .OfType<IFieldSymbol>()
+            .Where(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))
+            .SelectMany(field => field.GetAttributes())
+            .Where(attribute => symbols.IsUnit(attribute.AttributeClass))
+            .Select(attribute => (attribute, "the backing field of property '" + Qualified(property) + "'", "write it on the property"));
     }
 
     private void Method(SymbolAnalysisContext context)
