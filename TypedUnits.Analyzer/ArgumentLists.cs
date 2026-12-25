@@ -12,7 +12,7 @@ namespace TypedUnits.Analyzer;
 /// that does that gives none of its locals a unit. A local that has none from anywhere else takes none, and is quiet
 /// from then on.
 /// </summary>
-internal sealed class ArgumentLists(System.Func<IOperation?, UnitValue> valueOf)
+internal sealed class ArgumentLists
 {
     private readonly Dictionary<IOperation, List<Passed>> _lists = [];
     private readonly Dictionary<IOperation, List<Passed>> _refused = [];
@@ -139,15 +139,12 @@ internal sealed class ArgumentLists(System.Func<IOperation?, UnitValue> valueOf)
             target is ILocalReferenceOperation or ITupleOperation or IDiscardOperation || OperationTree.TupleElement(target) is not null;
     }
 
-    /// <summary>
-    /// Asks the locals of each list for the units of its places: not for a list that has different units, and not for
-    /// one with a value that isn't worked out yet, which may turn out to have no unit.
-    /// </summary>
+    /// <summary>Asks the locals of each list for the units of its places, unless the list has different ones.</summary>
     public void Ask()
     {
         foreach (var list in _lists)
         {
-            if (IsMixed(list.Value) || IsPending(list.Key))
+            if (IsMixed(list.Value))
             {
                 continue;
             }
@@ -189,13 +186,4 @@ internal sealed class ArgumentLists(System.Func<IOperation?, UnitValue> valueOf)
         _refused.Values.Concat(_lists.Where(list => !_refused.ContainsKey(list.Key) && IsMixed(list.Value)).Select(list => list.Value));
 
     private static bool IsMixed(List<Passed> passed) => passed.Any(one => !one.Unit.Unit.SameAs(passed[0].Unit.Unit));
-
-    private bool IsPending(IOperation list)
-    {
-        var values = list is ITupleOperation tuple
-            ? tuple.Elements
-            : list.ChildOperations.Select(child => child is IArgumentOperation argument ? CallRules.Passed(argument) : [child])
-                .SelectMany(passed => passed);
-        return values.Any(value => valueOf(value).Kind == UnitKind.Pending);
-    }
 }
