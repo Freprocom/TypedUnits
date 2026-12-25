@@ -56,6 +56,7 @@ public sealed class RangeTests
                 score = flag ? -2.0 : 0.5; // TU0006
                 score = flag ? Sentinel : score; // TU0006
                 score = flag switch { true => 2, _ => 0 }; // TU0006
+                score = flag switch { true => 2, _ => score }; // TU0006
                 Take(-1);
                 Take();
                 Take(2); // TU0006
@@ -76,7 +77,7 @@ public sealed class RangeTests
     public Task ConstantsAreHeldAgainstComparisonsAndPatterns() => Analysis.CheckAsync(Units + """
         class C
         {
-            void M([Mcc<Weighted>] double score, [Mcc<Weighted>] double[] scores)
+            void M([Mcc<Weighted>] double score, [Mcc<Weighted>] double[] scores, [Mcc<Weighted>] int step)
             {
                 _ = score > 1.5; // TU0006
                 _ = -2.0 < score; // TU0006
@@ -96,6 +97,14 @@ public sealed class RangeTests
                 switch (score)
                 {
                     case 7: // TU0006
+                        break;
+                    case 8.0: // TU0006
+                        break;
+                }
+
+                switch (step)
+                {
+                    case 9: // TU0006
                         break;
                 }
 
