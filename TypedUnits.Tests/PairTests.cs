@@ -74,6 +74,24 @@ public sealed class PairTests
         }
         """);
 
+    [Fact]
+    public Task AMixBesideAKeyWithAUnitIsReportedOnce() => Analysis.CheckAsync(Tank + """
+            static void M([Gram] decimal grams, [Litre] decimal litres, decimal plain)
+            {
+                var looked = new Dictionary<decimal, decimal>();
+                looked[grams] = looked.GetValueOrDefault(plain) + litres; // TU0002
+                foreach (var bin in looked)
+                {
+                    Full(bin.Value);
+                }
+
+                var summed = new Dictionary<decimal, decimal>();
+                summed.Add(grams, grams + litres); // TU0001
+                Full(summed.Values.First());
+            }
+        }
+        """);
+
     [Theory]
     [InlineData("Dictionary<decimal, decimal>")]
     [InlineData("SortedDictionary<decimal, decimal>")]

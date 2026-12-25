@@ -109,7 +109,7 @@ internal sealed class UnitValue
     public UnitValue Merge(UnitValue other) =>
         IsLayered || other.IsLayered ? Rebuilt(Main.Merge(other.Main), Both(other, (first, second) => first.Merge(second)))
         : CarriesUnits ? Join(other)
-        : other.CarriesUnits ? other
+        : other.CarriesUnits || other.Kind == UnitKind.Failed ? other
         : this;
 
     /// <summary>The value of the last type argument of numbers, apart from the others.</summary>
