@@ -71,10 +71,19 @@ internal static class NumberRules
             return null;
         }
 
+        // Of a number without a unit yet, only the number itself or one of those compared stays one.
+        var made = Made(method, numbers, member);
+        return method.Name is "Abs" or "Min" or "Max" ? made : made?.Closed();
+    }
+
+    private static UnitValue? Made(IMethodSymbol method, IReadOnlyList<Operand> numbers, MemberState member)
+    {
         switch (method.Name)
         {
             case "Min" or "Max" or "Clamp" or "MaxMagnitude" or "MinMagnitude":
                 return member.Checks.Choose(numbers);
+            case "Abs" when numbers[0].Value.IsOpen:
+                return numbers[0].Value;
             case "Abs" or "Floor" or "Ceiling" or "Truncate" or "Hypot" or "BitIncrement" or "BitDecrement":
                 return member.Checks.Unify(numbers);
             case "Round" or "CopySign":
@@ -114,6 +123,11 @@ internal static class NumberRules
                 ? picked
                 : TypeParameters.ElementOf(invocation.TargetMethod.Parameters[0].Type);
             member.KeepExact(invocation, value, averaged, invocation.Type, invocation);
+        }
+
+        if (invocation.TargetMethod.Name is "Sum" or "Average")
+        {
+            value = value.Closed();
         }
 
         return invocation.TargetMethod.Name == "Sum" ? value.WithoutRange() : value;

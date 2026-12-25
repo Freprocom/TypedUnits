@@ -125,6 +125,7 @@ internal sealed class LocalUnits
             return;
         }
 
+        value = value.Closed();
         if (local.Value.CarriesUnits)
         {
             Join(local, value);
@@ -252,6 +253,7 @@ internal sealed class LocalUnits
             return;
         }
 
+        value = value.Closed();
         if (!_counted)
         {
             local.Writes++;

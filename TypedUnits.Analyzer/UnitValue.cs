@@ -23,6 +23,9 @@ internal enum UnitKind
 
     /// <summary>A tuple or anonymous object with a unit in at least one element.</summary>
     Grouped,
+
+    /// <summary>A number that was read and has no unit yet. It takes the one of the declaration it meets.</summary>
+    Open,
 }
 
 /// <summary>
@@ -38,6 +41,8 @@ internal sealed class UnitValue
     public static readonly UnitValue Plain = new(UnitKind.Plain, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
     public static readonly UnitValue Failed = new(UnitKind.Failed, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
     public static readonly UnitValue Pending = new(UnitKind.Pending, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
+
+    public static readonly UnitValue Open = new(UnitKind.Open, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
 
     private UnitValue(UnitKind kind, UnitProduct unit, ImmutableArray<Origin> origins, LocalUnits.Local? waitsOn = null)
     {
@@ -92,8 +97,22 @@ internal sealed class UnitValue
             return Changed(Parts.Select(part => (part.Key, part.Value.Join(other.Part(part.Key)))));
         }
 
+        if (IsOpen && other.CarriesUnits)
+        {
+            return other;
+        }
+
         return IsKnown && other.IsKnown ? WithRange(UnitRange.Join(Range, other.Range)) : this;
     }
+
+    /// <summary>This value with every number that has no unit yet taken as one without a unit, in elements too.</summary>
+    public UnitValue Closed() =>
+        Under is { } under ? Rebuilt(under.Closed(), Beside.ToImmutableSortedDictionary(one => one.Key, one => one.Value.Closed()))
+        : Kind == UnitKind.Grouped ? Changed(Parts.Select(part => (part.Key, part.Value.Closed())))
+        : IsOpen ? Plain
+        : this;
+
+    public bool IsOpen => Kind == UnitKind.Open;
 
     /// <summary>A group with these elements, or this one where none of them is another.</summary>
     private UnitValue Changed(IEnumerable<(string Name, UnitValue Value)> parts)
@@ -181,7 +200,7 @@ internal sealed class UnitValue
 
     /// <summary>Whether there is a unit to hand on: its own, or an element's.</summary>
     public bool CarriesUnits =>
-        Kind is UnitKind.Known or UnitKind.Grouped || (Under?.CarriesUnits ?? false) || Beside.Values.Any(value => value.CarriesUnits);
+        Kind is UnitKind.Known or UnitKind.Grouped or UnitKind.Open || (Under?.CarriesUnits ?? false) || Beside.Values.Any(value => value.CarriesUnits);
 
     /// <summary>The elements of a group by name: <c>Item1</c> and so on in a tuple.</summary>
     public ImmutableDictionary<string, UnitValue> Parts { get; private set; } = ImmutableDictionary<string, UnitValue>.Empty;
@@ -260,6 +279,17 @@ internal sealed class UnitValue
             return Failed;
         }
 
+        // A number that was read stays one when a literal scales it.
+        if (IsOpen && other.Kind == UnitKind.Constant)
+        {
+            return this;
+        }
+
+        if (Kind == UnitKind.Constant && other.IsOpen && power > 0)
+        {
+            return other;
+        }
+
         return Kind == UnitKind.Constant && other.Kind == UnitKind.Constant
             ? Constant
             : Known(Unit.Multiply(other.Unit, power), FactorOrigins.Concat(other.FactorOrigins).Distinct().ToImmutableArray());
@@ -272,7 +302,7 @@ internal sealed class UnitValue
     {
         if (!IsKnown)
         {
-            return this;
+            return Closed();
         }
 
         var root = Unit.Root(degree);

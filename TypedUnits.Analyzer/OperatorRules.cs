@@ -30,7 +30,7 @@ internal sealed class OperatorRules(MemberState member)
             case BinaryOperatorKind.LeftShift:
             case BinaryOperatorKind.RightShift:
             case BinaryOperatorKind.UnsignedRightShift:
-                return left.WithoutRange();
+                return left.Closed().WithoutRange();
             case BinaryOperatorKind.Add:
             case BinaryOperatorKind.Subtract:
             case BinaryOperatorKind.Remainder:
@@ -74,6 +74,11 @@ internal sealed class OperatorRules(MemberState member)
     public UnitValue Unary(IUnaryOperation unary)
     {
         var value = Kept(unary.OperatorMethod, unary.Operand);
+        if (unary.OperatorKind is not (UnaryOperatorKind.Plus or UnaryOperatorKind.Minus))
+        {
+            value = value.Closed();
+        }
+
         return unary.OperatorMethod is null && unary.OperatorKind != UnaryOperatorKind.Plus ? value.WithoutRange() : value;
     }
 
@@ -110,5 +115,5 @@ internal sealed class OperatorRules(MemberState member)
         operands.Kind == UnitKind.Pending ? operands : UnitValue.Plain;
 
     private UnitValue DeclaredBy(IMethodSymbol operatorMethod) =>
-        member.Declared.OfReturn(operatorMethod) ?? UnitValue.Plain;
+        ReadingCalls.Returns(operatorMethod) ? UnitValue.Open : member.Declared.OfReturn(operatorMethod) ?? UnitValue.Plain;
 }

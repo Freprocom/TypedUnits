@@ -21,6 +21,12 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         var declared = member.Declared.Of(parameter);
+        if (parameter.ContainingSymbol is IMethodSymbol reading && ReadingCalls.Writes(reading, parameter))
+        {
+            WriteBack(argument, new Operand(UnitValue.Open, argument, "parameter '" + parameter.Name + "'"));
+            return value;
+        }
+
         if (parameter.GetAttributes().Any(attribute => member.Symbols.IsSame(attribute.AttributeClass)))
         {
             return value;
@@ -113,6 +119,17 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         if (IsCopy(invocation))
         {
             return Copy(invocation);
+        }
+
+        if (ReadingCalls.Returns(method))
+        {
+            return UnitValue.Open;
+        }
+
+        // What is read through a parameter is given there, not by a type parameter.
+        if (method.Parameters.Any(parameter => ReadingCalls.Writes(method, parameter)))
+        {
+            return UnitValue.Plain;
         }
 
         if (method.Parameters.Any(IsSameParameter))

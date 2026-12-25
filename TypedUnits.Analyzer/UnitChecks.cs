@@ -88,9 +88,17 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
                 return UnitValue.Waiting(operands.Select(operand => operand.Value).ToArray());
             }
 
-            return operands.Any(operand => operand.Value.Kind == UnitKind.Failed) ? UnitValue.Failed
-                : operands.Any(operand => operand.Value.Kind == UnitKind.Plain) ? UnitValue.Plain
-                : UnitValue.Constant;
+            if (operands.Any(operand => operand.Value.Kind == UnitKind.Failed))
+            {
+                return UnitValue.Failed;
+            }
+
+            // One of the values that were read is still one; a sum of them is a number without a unit.
+            var open = operands.FirstOrDefault(operand => operand.Value.IsOpen);
+            return operands.Any(operand => operand.Value.Kind == UnitKind.Plain) ? UnitValue.Plain
+                : open.Operation is null ? UnitValue.Constant
+                : choosing ? open.Value
+                : UnitValue.Plain;
         }
 
         var shared = choosing
@@ -154,7 +162,8 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
             return fits;
         }
 
-        if (value.Value.Kind == UnitKind.Constant && target.Value.Range is { } range)
+        // A constant may be among the values that a number without a unit yet is chosen from.
+        if (value.Value.Kind is UnitKind.Constant or UnitKind.Open && target.Value.Range is { } range)
         {
             return InRange(value.Operation, range);
         }

@@ -66,6 +66,11 @@ internal sealed class GenericRules(MemberState member)
     /// </summary>
     public UnitValue MethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
     {
+        if (ReadingCalls.Returns(method))
+        {
+            return UnitValue.Open;
+        }
+
         var declared = member.Declared.OfReturn(method);
         if (creation.Parent is not IArgumentOperation argument || GenericCall.Of(argument.Parent) is not { } call
             || argument.Parameter is not { } taking
