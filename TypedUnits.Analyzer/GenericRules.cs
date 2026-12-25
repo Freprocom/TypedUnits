@@ -120,7 +120,20 @@ internal sealed class GenericRules(MemberState member)
         var units = new Dictionary<ITypeParameterSymbol, UnitValue>(SymbolEqualityComparer.Default);
         foreach (var type in call.Parameters)
         {
-            units[type] = UnitOf(type, call, call.Arguments.Length);
+            var unit = UnitOf(type, call, call.Arguments.Length);
+
+            // A delegate that writes it by reference may leave anything there.
+            units[type] = WritesByReference(call, type) ? unit.WithoutRange() : unit;
+        }
+
+        // A delegate passed to a member of a generic object may compute what the object gives back or keeps.
+        var computed = call.Creation is null && call.Receiver is not null
+            && TypeParameters.Described(call.Method.ContainingType) is { } held && Computes(call, held)
+            ? held
+            : null;
+        if (computed is not null)
+        {
+            member.DropRange(call.Receiver!);
         }
 
         OfferLate(call, units);
@@ -145,6 +158,10 @@ internal sealed class GenericRules(MemberState member)
         }
 
         var value = units.TryGetValue(result, out var own) ? own : OfReceiver(result, call);
+        if (SymbolEqualityComparer.Default.Equals(result, computed))
+        {
+            value = value.WithoutRange();
+        }
 
         // A number that a method of the type gives may be a sum or any other arithmetic on what it was given.
         return call.Creation is null && Numbers.IsNumber(call.Method.ReturnType) && !OnlyChooses(call.Method)
@@ -251,6 +268,32 @@ internal sealed class GenericRules(MemberState member)
             }
         }
     }
+
+    /// <summary>Whether a delegate that is passed can write a value of the type parameter by reference.</summary>
+    private static bool WritesByReference(GenericCall call, ITypeParameterSymbol type) =>
+        call.Arguments.Any(argument => Delegate(argument) is var (declared, used)
+            && declared.Parameters.Zip(used.Parameters, (written, given) => (written, given))
+                .Any(parameter => parameter.written.RefKind is RefKind.Ref or RefKind.Out
+                    && SymbolEqualityComparer.Default.Equals(
+                        TypeParameters.Described(parameter.written.Type, parameter.given.Type), type)));
+
+    /// <summary>
+    /// Whether a passed delegate makes values of the type parameter that aren't known to be in a range: what it
+    /// returns, or writes by reference.
+    /// </summary>
+    private bool Computes(GenericCall call, ITypeParameterSymbol type) =>
+        WritesByReference(call, type)
+        || call.Arguments.Any(argument => Delegate(argument) is var (declared, used)
+            && SymbolEqualityComparer.Default.Equals(TypeParameters.Described(declared.ReturnType, used.ReturnType), type)
+            && member.ValueOf(argument.Value) is { Range: null, Kind: not UnitKind.Pending });
+
+    /// <summary>The delegate that an argument is passed as: as its parameter declares it, and as it is used.</summary>
+    private static (IMethodSymbol Declared, IMethodSymbol Used)? Delegate(IArgumentOperation argument) =>
+        argument.Parameter is { } parameter
+        && TypeParameters.DelegateOf(parameter.OriginalDefinition.Type) is { } declared
+        && TypeParameters.DelegateOf(parameter.Type) is { } used
+            ? (declared, used)
+            : null;
 
     private static IAnonymousFunctionOperation? LambdaOf(IArgumentOperation argument) =>
         OperationTree.WithoutConversions(argument.Value) is IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda }

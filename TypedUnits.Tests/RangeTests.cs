@@ -352,4 +352,83 @@ public sealed class RangeTests
             }
         }
         """);
+
+    [Fact]
+    public Task NoRangeWhereTheCallerPassesInTheArithmetic() => Analysis.CheckAsync("""
+        [InRange(0, 100)] sealed class Percent : Unit;
+        delegate void Change<T>(ref T value);
+
+        sealed class Box<T>(T held)
+        {
+            public T Value => held;
+            public T Apply(Func<T, T> f) => f(held);
+            public void Set(Func<T, T> f) => held = f(held);
+            public void Edit(Change<T> f) => f(ref held);
+        }
+
+        class C
+        {
+            static T Fold<T>(T a, T b, Func<T, T, T> f) => f(a, b);
+            static T First<T>(Func<T, T, T> f, T a, T b) => f(a, b);
+            static void Into<T>(ref T a, Func<T, T> f) => a = f(a);
+            static void Run<T>(ref T a, Change<T> f) => f(ref a);
+            static T Ran<T>(T a, Change<T> f) { f(ref a); return a; }
+            static void Each<T>(T[] all, Change<T> f) => f(ref all[0]);
+
+            void M([Percent] int a, [Percent] int b, [Percent] Box<int> box)
+            {
+                _ = Fold(a, b, (x, y) => x + y) == 200;
+                var folded = Fold(a, b, (x, y) => x + y);
+                _ = folded == 200;
+                _ = First((x, y) => x + y, a, b) == 200;
+                _ = Fold(a, b, (x, y) => { x += y; return x; }) == 200;
+                _ = new[] { a, b }.Aggregate((x, y) => x + y) == 200;
+                _ = box.Apply(x => x + 100) == 200;
+                var applied = box.Apply(x => x + 100);
+                _ = applied == 200;
+                _ = box.Apply(x => 500) == 200;
+
+                var into = a;
+                Into(ref into, x => x + 100);
+                _ = into == 200;
+                var run = a;
+                Run(ref run, (ref int x) => x += 100);
+                _ = run == 200;
+                _ = Ran(a, (ref int x) => x += 100) == 200;
+                var each = new[] { a };
+                Each(each, (ref int x) => x += 100);
+                _ = each[0] == 200;
+
+                var set = new Box<int>(a);
+                set.Set(x => x + 100);
+                _ = set.Value == 200;
+                var edited = new Box<int>(a);
+                edited.Edit((ref int x) => x += 100);
+                _ = edited.Value == 200;
+            }
+
+            void Chosen([Percent] int a, [Percent] int b, [Percent] Box<int> box)
+            {
+                _ = Fold(a, b, (x, y) => x > y ? x : y) == 200; // TU0006
+                _ = Fold(a, b, Math.Max) == 200; // TU0006
+                _ = box.Apply(x => x > 0 ? x : 0) == 200; // TU0006
+                var applied = box.Apply(x => x > 0 ? x : 0);
+                _ = applied == 200; // TU0006
+                var kept = new Box<int>(a);
+                kept.Set(x => x);
+                _ = kept.Value == 200; // TU0006
+
+                // What the delegate gives is known only after the write below it.
+                var later = new Box<int>(a);
+                var best = 0;
+                for (var i = 0; i < 2; i++)
+                {
+                    later.Set(x => best);
+                    best = a;
+                }
+
+                _ = later.Value == 200; // TU0006
+            }
+        }
+        """);
 }
