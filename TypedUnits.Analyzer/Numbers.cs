@@ -14,6 +14,12 @@ internal static class Numbers
         || (type.SpecialType == SpecialType.None
             && type.AllInterfaces.Any(contract => contract.Name == "INumber" && IsIn(contract, "Numerics")));
 
+    /// <summary>The type of the number of a nullable one, or the type itself.</summary>
+    public static ITypeSymbol WithoutNullable(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : type;
+
     /// <summary>
     /// Whether a unit on this type says something: a number, an array, a collection or a generic type that has one
     /// among its parts. A type parameter or <c>dynamic</c> might be a number.

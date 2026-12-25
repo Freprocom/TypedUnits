@@ -65,7 +65,24 @@ internal sealed class ReferenceRules(MemberState member)
         var declared = member.Declared.Of(property);
         member.KeepExactUse(
             declared, property.OriginalDefinition.Type, property.Type, "property '" + Qualified(property) + "'", reference);
+        if (member.Declared.ReadsOpen(property) && !IsWritten(reference))
+        {
+            return UnitValue.Open;
+        }
+
         return declared ?? OfObject(reference.Instance, property.OriginalDefinition.Type, property.Type, property.ContainingType);
+    }
+
+    /// <summary>Whether a value is written to what is referred to, which its declaration is held against.</summary>
+    private static bool IsWritten(IOperation reference)
+    {
+        var target = reference;
+        while (target.Parent is ITupleOperation tuple)
+        {
+            target = tuple;
+        }
+
+        return target.Parent is IAssignmentOperation assignment && assignment.Target == target;
     }
 
     public UnitValue Parameter(IParameterReferenceOperation reference) =>

@@ -71,6 +71,11 @@ internal sealed class GenericRules(MemberState member)
             return UnitValue.Open;
         }
 
+        if (member.Declared.ReturnsOpen(method))
+        {
+            return UnitValue.Open;
+        }
+
         var declared = member.Declared.OfReturn(method);
         if (creation.Parent is not IArgumentOperation argument || GenericCall.Of(argument.Parent) is not { } call
             || argument.Parameter is not { } taking

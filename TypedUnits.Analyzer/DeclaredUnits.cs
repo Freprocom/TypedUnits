@@ -24,6 +24,33 @@ internal sealed class DeclaredUnits
         _compilation = compilation;
     }
 
+    /// <summary>Whether a declaration says <c>Same</c>.</summary>
+    public bool IsSame(UnitValue? declared) =>
+        declared is { IsKnown: true } && _symbols.Same is { } same && declared.Unit.SameAs(UnitProduct.Atom(same));
+
+    /// <summary>Whether a method takes a unit through a parameter, which its results then share.</summary>
+    public bool TakesSame(ImmutableArray<IParameterSymbol> parameters) =>
+        parameters.Any(parameter => parameter.RefKind != RefKind.Out && IsSame(Of(parameter)));
+
+    /// <summary>
+    /// Whether what a method returns has no unit yet: <c>Same</c> without a parameter that says which.
+    /// </summary>
+    public bool ReturnsOpen(IMethodSymbol method) => IsSame(OfReturn(method)) && !TakesSame(method.Parameters);
+
+    /// <summary>The same for what a method gives through one of its parameters.</summary>
+    public bool WritesOpen(IMethodSymbol method, IParameterSymbol parameter) =>
+        parameter.RefKind == RefKind.Out && IsSame(Of(parameter)) && !TakesSame(method.Parameters);
+
+    /// <summary>
+    /// The same for a property of a number. The property of a record's positional parameter is given any number through
+    /// that, so it keeps <c>Same</c> as a unit.
+    /// </summary>
+    public bool ReadsOpen(IPropertySymbol property) =>
+        IsSame(Of(property)) && !TakesSame(property.Parameters) && Numbers.IsNumber(Numbers.WithoutNullable(property.Type))
+        && !property.ContainingType.InstanceConstructors
+            .SelectMany(constructor => constructor.Parameters)
+            .Any(parameter => parameter.Locations.SequenceEqual(property.Locations));
+
     /// <summary>The unit of a field, property or parameter.</summary>
     public UnitValue? Of(ISymbol symbol) => _symbolUnits.GetOrAdd(symbol, Read);
 

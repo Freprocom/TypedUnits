@@ -21,7 +21,8 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         var declared = member.Declared.Of(parameter);
-        if (parameter.ContainingSymbol is IMethodSymbol reading && ReadingCalls.Writes(reading, parameter))
+        if (parameter.ContainingSymbol is IMethodSymbol reading
+            && (ReadingCalls.Writes(reading, parameter) || member.Declared.WritesOpen(reading, parameter)))
         {
             WriteBack(argument, new Operand(UnitValue.Open, argument, "parameter '" + parameter.Name + "'"));
             return value;
@@ -132,7 +133,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return UnitValue.Plain;
         }
 
-        if (method.Parameters.Any(IsSameParameter))
+        if (method.Parameters.Any(parameter => parameter.RefKind != RefKind.Out && IsSameParameter(parameter)))
         {
             return SameUnit(invocation);
         }
@@ -146,7 +147,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var declared = member.Declared.OfReturn(method);
         member.KeepExactUse(
             declared, method.OriginalDefinition.ReturnType, method.ReturnType, "return value of '" + method.Name + "'", invocation);
-        return declared ?? generic ?? UnitValue.Plain;
+        return member.Declared.ReturnsOpen(method) ? UnitValue.Open : declared ?? generic ?? UnitValue.Plain;
     }
 
     /// <summary>
@@ -216,16 +217,47 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
     /// <summary>A lambda's value is what it returns.</summary>
     public UnitValue Lambda(IAnonymousFunctionOperation lambda) =>
-        Numbers.CanHold(lambda.Symbol.ReturnType)
-            ? member.Declared.OfReturn(lambda.Symbol) ?? member.Checks.Choose(member.ReturnsOf(lambda))
-            : UnitValue.Plain;
+        !Numbers.CanHold(lambda.Symbol.ReturnType) ? UnitValue.Plain
+        : member.Declared.ReturnsOpen(lambda.Symbol) ? UnitValue.Open
+        : member.Declared.OfReturn(lambda.Symbol) ?? member.Checks.Choose(member.ReturnsOf(lambda));
 
-    public UnitValue Delegate(IDelegateCreationOperation creation) => creation.Target switch
+    public UnitValue Delegate(IDelegateCreationOperation creation)
     {
-        IAnonymousFunctionOperation lambda => member.ValueOf(lambda),
-        IMethodReferenceOperation reference => generics.MethodGroup(creation, reference.Method),
-        _ => UnitValue.Plain,
-    };
+        var value = creation.Target switch
+        {
+            IAnonymousFunctionOperation lambda => member.ValueOf(lambda),
+            IMethodReferenceOperation reference => generics.MethodGroup(creation, reference.Method),
+            _ => UnitValue.Plain,
+        };
+        KeepSame(creation, value);
+        return value;
+    }
+
+    /// <summary>
+    /// What is made into a delegate whose result has no unit yet is held to it like a method of its own: the delegate
+    /// doesn't inherit the declaration, as an implementation does.
+    /// </summary>
+    private void KeepSame(IDelegateCreationOperation creation, UnitValue value)
+    {
+        if (creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } || !member.Declared.ReturnsOpen(invoke)
+            || member.Declared.OfReturn(invoke) is not { } declared)
+        {
+            return;
+        }
+
+        var name = "return value of '" + creation.Type.Name + "'";
+        if (creation.Target is IMethodReferenceOperation)
+        {
+            member.Checks.Require(new Operand(value, creation), Operand.Declared(declared, creation, name), creation);
+        }
+        else if (creation.Target is IAnonymousFunctionOperation lambda && member.Declared.OfReturn(lambda.Symbol) is null)
+        {
+            foreach (var returned in member.ReturnsOf(lambda))
+            {
+                member.Checks.Require(returned, Operand.Declared(declared, creation, name), returned.Operation);
+            }
+        }
+    }
 
     /// <summary>The values an argument passes: a <c>params</c> array written as separate values passes each of them.</summary>
     public static IEnumerable<IOperation> Passed(IArgumentOperation argument) => argument switch
