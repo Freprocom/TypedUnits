@@ -384,6 +384,37 @@ public sealed class LocalReadTests
         }
         """);
 
+    /// <summary>
+    /// What a number without a unit of its own gives up: the declaration says the unit, so nothing else says which of two
+    /// numbers is which. Where <c>As</c> says it at the read, numbers passed in the wrong order are reported.
+    /// </summary>
+    [Fact]
+    public Task SwappedNumbersAreOnlySeenWithAs() => Analysis.CheckAsync("""
+        sealed class Usd : Unit;
+        sealed class Share : Unit;
+
+        record Level([Usd] decimal Price, [Share] decimal Size);
+
+        class C
+        {
+            Level Open(string first, string second)
+            {
+                var price = decimal.Parse(first);
+                var size = decimal.Parse(second);
+                return new Level(size, price);
+            }
+
+            Level Said(string first, string second)
+            {
+                var price = decimal.Parse(first).As<Usd>();
+                var size = decimal.Parse(second).As<Share>();
+                return new Level(
+                    size, // TU0001
+                    price); // TU0001
+            }
+        }
+        """);
+
     [Fact]
     public Task LoopsSettle() => Analysis.CheckAsync("""
         sealed class Usd : Unit;

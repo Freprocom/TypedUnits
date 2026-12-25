@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -79,6 +80,29 @@ internal static partial class Analysis
     /// <summary>What the analyzer says about a program that is built to be run.</summary>
     public static Task<ImmutableArray<Diagnostic>> DiagnoseProgramAsync(string source) =>
         DiagnoseAsync([("Program.cs", source)], [], OutputKind.ConsoleApplication);
+
+    /// <summary>Builds a program, runs it and returns what it writes.</summary>
+    public static string Run(string source)
+    {
+        using var image = new MemoryStream();
+        var compilation = Compile("Run", [], OutputKind.ConsoleApplication, ("Program.cs", source));
+        var result = compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        using var written = new StringWriter();
+        var before = Console.Out;
+        Console.SetOut(written);
+        try
+        {
+            Assembly.Load(image.ToArray()).EntryPoint?.Invoke(null, null);
+        }
+        finally
+        {
+            Console.SetOut(before);
+        }
+
+        return written.ToString();
+    }
 
     /// <summary>What the analyzer says about a source that sees the library only in the given references.</summary>
     public static Task<ImmutableArray<Diagnostic>> DiagnoseWithoutLibraryAsync(string source, params MetadataReference[] libraries)
