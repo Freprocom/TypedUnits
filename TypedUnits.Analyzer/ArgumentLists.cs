@@ -15,13 +15,18 @@ namespace TypedUnits.Analyzer;
 internal sealed class ArgumentLists(System.Func<IOperation?, UnitValue> valueOf)
 {
     private readonly Dictionary<IOperation, List<Passed>> _lists = [];
-    private readonly Dictionary<IOperation, bool> _giving = [];
     private readonly Dictionary<IOperation, List<Passed>> _refused = [];
 
     /// <summary>A number without a unit yet that meets a declared place.</summary>
-    internal readonly struct Passed(IOperation at, string name, UnitValue unit, ImmutableHashSet<LocalUnits.Local> sources)
+    internal readonly struct Passed(
+        IOperation at, string name, UnitValue unit, ImmutableHashSet<LocalUnits.Local> sources, UnitValue? taken, int askedAt)
     {
         public IOperation At { get; } = at;
+
+        /// <summary>What the locals take from the place, and where it asks. Null for a place that has no unit to give.</summary>
+        public UnitValue? Taken { get; } = taken;
+
+        public int AskedAt { get; } = askedAt;
 
         public string Name { get; } = name;
 
@@ -33,18 +38,17 @@ internal sealed class ArgumentLists(System.Func<IOperation?, UnitValue> valueOf)
     public void BeginPass()
     {
         _lists.Clear();
-        _giving.Clear();
     }
 
     /// <summary>Notes a number without a unit yet that meets a declared place in this list.</summary>
-    public void Add(IOperation list, Operand value, UnitValue unit)
+    public void Add(IOperation list, Operand value, UnitValue unit, UnitValue? taken, int askedAt)
     {
         if (!_lists.TryGetValue(list, out var passed))
         {
             _lists.Add(list, passed = []);
         }
 
-        passed.Add(new Passed(value.Operation, value.Name, unit, value.Value.Sources));
+        passed.Add(new Passed(value.Operation, value.Name, unit, value.Value.Sources, taken, askedAt));
     }
 
     /// <summary>
@@ -136,17 +140,29 @@ internal sealed class ArgumentLists(System.Func<IOperation?, UnitValue> valueOf)
     }
 
     /// <summary>
-    /// Whether a list gives its locals the units of their places: not one that has different units, and not one with a
-    /// value that isn't worked out yet, which may turn out to have no unit.
+    /// Asks the locals of each list for the units of its places: not for a list that has different units, and not for
+    /// one with a value that isn't worked out yet, which may turn out to have no unit.
     /// </summary>
-    public bool Gives(IOperation list)
+    public void Ask()
     {
-        if (!_giving.TryGetValue(list, out var gives))
+        foreach (var list in _lists)
         {
-            _giving.Add(list, gives = !IsMixed(_lists[list]) && !IsPending(list));
-        }
+            if (IsMixed(list.Value) || IsPending(list.Key))
+            {
+                continue;
+            }
 
-        return gives;
+            foreach (var passed in list.Value)
+            {
+                if (passed.Taken is { } taken)
+                {
+                    foreach (var source in passed.Sources)
+                    {
+                        source.Want(taken, passed.AskedAt);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>

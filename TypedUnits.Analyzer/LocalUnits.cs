@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Operations;
 
 namespace TypedUnits.Analyzer;
 
@@ -245,10 +244,7 @@ internal sealed class LocalUnits
     private bool Decide(ArgumentLists lists)
     {
         var open = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain).ToArray();
-        foreach (var local in open)
-        {
-            local.Ask(lists);
-        }
+        lists.Ask();
 
         var wanting = open.Where(local => local.MayTake).ToArray();
 
@@ -509,25 +505,17 @@ internal sealed class LocalUnits
 
         public void Computed(int at) => _computedAt = _computedAt < at ? _computedAt : at;
 
-        private readonly List<(UnitValue Unit, int At, IOperation? List)> _asked = [];
-
         /// <summary>The unit that the first use in the source asks a number that was read for.</summary>
         public UnitValue? Wanted { get; private set; }
 
         public int WantedAt => _wantedAt;
 
-        public void Want(UnitValue unit, int at, IOperation? list) => _asked.Add((unit, at, list));
-
-        /// <summary>Picks what is wanted from the uses of this pass, leaving out the lists that give no unit.</summary>
-        public void Ask(ArgumentLists lists)
+        public void Want(UnitValue unit, int at)
         {
-            foreach (var (unit, at, list) in _asked)
+            if (Wanted is null || at < _wantedAt)
             {
-                if ((Wanted is null || at < _wantedAt) && (list is null || lists.Gives(list)))
-                {
-                    Wanted = unit;
-                    _wantedAt = at;
-                }
+                Wanted = unit;
+                _wantedAt = at;
             }
         }
 
@@ -549,7 +537,6 @@ internal sealed class LocalUnits
         public void BeginPass()
         {
             Wanted = null;
-            _asked.Clear();
             _seen = 0;
             _waiting = false;
             _failed = false;

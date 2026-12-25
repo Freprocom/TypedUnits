@@ -228,19 +228,20 @@ internal sealed class UnitChecks(
             return;
         }
 
-        var list = ArgumentLists.Of(value.Operation);
-        if (list is not null)
-        {
-            lists.Add(list, value, unit);
-        }
+        var taken = unit.IsKnown
+            ? UnitValue.Known(unit.Unit, unit.Origins).WithRange(unit.Range).WithExact(unit.Exact).WithReadAs(value.Value.ReadAs)
+            : null;
 
-        if (unit.IsKnown)
+        // A list is asked for its units once all of it is known.
+        if (ArgumentLists.Of(value.Operation) is { } list)
         {
-            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithRange(unit.Range).WithExact(unit.Exact)
-                .WithReadAs(value.Value.ReadAs);
+            lists.Add(list, value, unit, taken, at.Syntax.SpanStart);
+        }
+        else if (taken is not null)
+        {
             foreach (var source in value.Value.Sources)
             {
-                source.Want(taken, at.Syntax.SpanStart, list);
+                source.Want(taken, at.Syntax.SpanStart);
             }
         }
     }
