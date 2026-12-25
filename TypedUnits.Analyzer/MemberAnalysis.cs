@@ -12,7 +12,8 @@ namespace TypedUnits.Analyzer;
 internal sealed class MemberAnalysis
 {
     private readonly OperationBlockAnalysisContext _context;
-    private readonly Dictionary<IOperation, UnitValue> _values = [];
+    private readonly List<(IOperation Operation, bool Entering)> _steps;
+    private readonly Dictionary<IOperation, UnitValue> _values;
     private readonly LocalUnits _locals = new();
     private readonly UnitChecks _checks;
     private readonly ArgumentLists _lists;
@@ -30,6 +31,8 @@ internal sealed class MemberAnalysis
     {
         _declarations = declarations;
         _context = context;
+        _steps = OperationTree.Steps(context.OperationBlocks);
+        _values = new Dictionary<IOperation, UnitValue>(_steps.Count);
         _lists = new ArgumentLists();
         _checks = new UnitChecks(
             context.ReportDiagnostic,
@@ -42,7 +45,7 @@ internal sealed class MemberAnalysis
 
     public int Run()
     {
-        var steps = OperationTree.Steps(_context.OperationBlocks);
+        var steps = _steps;
         foreach (var (operation, _) in steps)
         {
             AddLocal(operation);

@@ -17,11 +17,15 @@ internal sealed class DeclaredUnits
     private readonly ConcurrentDictionary<ISymbol, UnitValue?> _returnUnits = new(SymbolEqualityComparer.Default);
 
     private readonly ConcurrentDictionary<(string Place, string Why), bool> _unreadable = new();
+    private readonly Func<ISymbol, UnitValue?> _read;
+    private readonly Func<ISymbol, UnitValue?> _readReturn;
 
     public DeclaredUnits(UnitSymbols symbols, Compilation compilation)
     {
         _symbols = symbols;
         _compilation = compilation;
+        _read = Read;
+        _readReturn = method => ReadReturn((IMethodSymbol)method);
     }
 
     /// <summary>Whether a declaration says <c>Same</c>.</summary>
@@ -64,10 +68,10 @@ internal sealed class DeclaredUnits
     public UnitValue? WrittenReturn(IMethodSymbol method) => OfReturn(method)?.Giving(none: ReturnsOpen(method));
 
     /// <summary>The unit of a field, property or parameter.</summary>
-    public UnitValue? Of(ISymbol symbol) => _symbolUnits.GetOrAdd(symbol, Read);
+    public UnitValue? Of(ISymbol symbol) => _symbolUnits.GetOrAdd(symbol, _read);
 
     /// <summary>The unit of what a method returns.</summary>
-    public UnitValue? OfReturn(IMethodSymbol method) => _returnUnits.GetOrAdd(method, _ => ReadReturn(method));
+    public UnitValue? OfReturn(IMethodSymbol method) => _returnUnits.GetOrAdd(method, _readReturn);
 
     private UnitValue? Read(ISymbol symbol) => symbol switch
     {

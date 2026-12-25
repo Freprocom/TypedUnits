@@ -39,7 +39,7 @@ internal static class NumberRules
             return Compared(invocation, instance, member);
         }
 
-        return IsEnumerable(method.ContainingType) && method.Name is "Sum" or "Average" or "Min" or "Max"
+        return method.Name is "Sum" or "Average" or "Min" or "Max" && IsEnumerable(method.ContainingType)
             ? Aggregate(invocation, member)
             : null;
     }

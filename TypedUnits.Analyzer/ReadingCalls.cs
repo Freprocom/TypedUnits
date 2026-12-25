@@ -32,6 +32,10 @@ internal static class ReadingCalls
     /// <summary>By containing type, the methods that read a number.</summary>
     private static readonly ImmutableDictionary<string, ImmutableHashSet<string>> Table = BuildTable();
 
+    /// <summary>The names in the table, so that a method of another name is passed by at once.</summary>
+    private static readonly ImmutableHashSet<string> Names = Table.Values.SelectMany(methods => methods)
+        .ToImmutableHashSet(StringComparer.Ordinal);
+
     private static ImmutableDictionary<string, ImmutableHashSet<string>> BuildTable()
     {
         var table = ImmutableDictionary.CreateBuilder<string, ImmutableHashSet<string>>(StringComparer.Ordinal);
@@ -89,6 +93,12 @@ internal static class ReadingCalls
     /// <summary>A data reader of a provider overrides the methods of <c>DbDataReader</c>.</summary>
     private static bool IsReading(IMethodSymbol method)
     {
+        // What a method overrides has its name.
+        if (!Names.Contains(method.Name))
+        {
+            return false;
+        }
+
         for (var current = method; current is not null; current = current.OverriddenMethod)
         {
             if (Table.TryGetValue(NameOf(current.ContainingType), out var methods) && methods.Contains(current.Name)

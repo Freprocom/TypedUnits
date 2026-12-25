@@ -47,9 +47,23 @@ internal sealed class UnitProduct
             ? new UnitProduct(_exponents.Aggregate(_exponents, (root, factor) => root.SetItem(factor.Key, factor.Value / degree)))
             : null;
 
-    public bool SameAs(UnitProduct other) =>
-        _exponents.Count == other._exponents.Count
-        && _exponents.All(factor => other._exponents.TryGetValue(factor.Key, out var exponent) && exponent == factor.Value);
+    public bool SameAs(UnitProduct other)
+    {
+        if (_exponents.Count != other._exponents.Count)
+        {
+            return false;
+        }
+
+        foreach (var factor in _exponents)
+        {
+            if (!other._exponents.TryGetValue(factor.Key, out var exponent) || exponent != factor.Value)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public override string ToString()
     {
