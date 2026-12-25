@@ -292,7 +292,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
         // A number without a unit yet that goes in by reference meets the parameter as any argument does, so the
         // parameter isn't written into its local.
-        if (held.Value.IsOpen && argument.Parameter?.RefKind == RefKind.Ref && !parameter.Value.IsOpen)
+        if (held.Value.IsOpen && argument.Parameter?.RefKind == RefKind.Ref && parameter.Value.IsKnown)
         {
             member.Checks.Require(held, parameter, argument.Value);
             return;

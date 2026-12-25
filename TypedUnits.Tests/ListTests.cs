@@ -275,6 +275,23 @@ public sealed class ListTests
         """);
 
     [Fact]
+    public Task APlainNumberWrittenByReferenceStillCounts() => CheckAsync("""
+        class C
+        {
+            [Price] decimal held;
+
+            static void Change(ref decimal number) => number = 1;
+
+            void M(string a)
+            {
+                var price = Read.Value(a);
+                Change(ref price);
+                held = price; // TU0002
+            }
+        }
+        """);
+
+    [Fact]
     public Task PlacesOfOneUnit() => CheckAsync("""
         sealed class Cost : Per<Price, Size>;
 
