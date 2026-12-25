@@ -35,10 +35,7 @@ internal sealed class ArgumentLists
         public ImmutableHashSet<LocalUnits.Local> Sources { get; } = sources;
     }
 
-    public void BeginPass()
-    {
-        _lists.Clear();
-    }
+    public void BeginPass() => _lists.Clear();
 
     /// <summary>Notes a number without a unit yet that meets a declared place in this list.</summary>
     public void Add(IOperation list, Operand value, UnitValue unit, UnitValue? taken, int askedAt)
@@ -113,15 +110,15 @@ internal sealed class ArgumentLists
     }
 
     /// <summary>
-    /// The locals of the lists that send numbers without a unit yet to places of different units, for those lists that
-    /// have any. Each such list is kept, to be reported.
+    /// The locals of the lists that send numbers without a unit yet to places of different units. Each such list is
+    /// kept, to be reported.
     /// </summary>
     public IReadOnlyList<LocalUnits.Local> Refuse()
     {
         var locals = new List<LocalUnits.Local>();
         foreach (var list in _lists)
         {
-            if (IsMixed(list.Value) && list.Value.Any(passed => !passed.Sources.IsEmpty))
+            if (IsMixed(list.Value))
             {
                 _refused[list.Key] = list.Value.ToList();
                 locals.AddRange(list.Value.SelectMany(passed => passed.Sources));
