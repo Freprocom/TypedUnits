@@ -261,4 +261,201 @@ public sealed class ExactTests
             }
         }
         """);
+
+    /// <summary>Its targets are all floating and its values exact, under every compound operator.</summary>
+    [Fact]
+    public async Task CompoundAssignmentsIntoFloatingTypes()
+    {
+        var source = Units + """
+            struct Sum
+            {
+                public static Sum operator +(Sum sum, double added) => sum;
+                public static Sum operator -(Sum sum, double added) => sum;
+            }
+
+            sealed class Own
+            {
+                public double Value;
+                public void operator +=(double added) => Value += added;
+            }
+
+            sealed class Box<T>
+            {
+                public T Held = default!;
+                public T Total { get; set; } = default!;
+            }
+
+            class C
+            {
+                double field;
+                double Property { get; set; }
+                [Usd] long Cents { get; set; }
+
+                void M(
+                    [Usd] long cents, [Usd] int count, [Usd] int? maybeCount, [Usd] long[] all, [Usd] List<int> one,
+                    [Usd] byte small, [Metre] double meters, double given, Box<double> box, Box<double> holder, Own own, bool flag)
+                {
+                    double d = 0;
+                    float f = 0;
+                    double? maybe = 0;
+                    var doubles = new double[1];
+                    var floats = new float[1];
+                    var list = new List<double> { 0 };
+                    var pair = (Sum: 0.0, Count: 0);
+                    Span<double> span = stackalloc double[1];
+                    var accumulator = new Sum();
+                    Half half = default;
+                    System.Runtime.InteropServices.NFloat native = 0;
+                        d += cents; // TU0008
+                        d += count; // TU0008
+                        d -= cents; // TU0008
+                        d -= count; // TU0008
+                        d *= cents; // TU0008
+                        d *= count; // TU0008
+                        d /= cents; // TU0008
+                        d /= count; // TU0008
+                        d %= cents; // TU0008
+                        d %= count; // TU0008
+                        f += cents; // TU0008
+                        f += count; // TU0008
+                        f -= cents; // TU0008
+                        f -= count; // TU0008
+                        f *= cents; // TU0008
+                        f *= count; // TU0008
+                        f /= cents; // TU0008
+                        f /= count; // TU0008
+                        f %= cents; // TU0008
+                        f %= count; // TU0008
+                        field += cents; // TU0008
+                        field += count; // TU0008
+                        field -= cents; // TU0008
+                        field -= count; // TU0008
+                        field *= cents; // TU0008
+                        field *= count; // TU0008
+                        field /= cents; // TU0008
+                        field /= count; // TU0008
+                        field %= cents; // TU0008
+                        field %= count; // TU0008
+                        Property += cents; // TU0008
+                        Property += count; // TU0008
+                        Property -= cents; // TU0008
+                        Property -= count; // TU0008
+                        Property *= cents; // TU0008
+                        Property *= count; // TU0008
+                        Property /= cents; // TU0008
+                        Property /= count; // TU0008
+                        Property %= cents; // TU0008
+                        Property %= count; // TU0008
+                        doubles[0] += cents; // TU0008
+                        doubles[0] += count; // TU0008
+                        doubles[0] -= cents; // TU0008
+                        doubles[0] -= count; // TU0008
+                        doubles[0] *= cents; // TU0008
+                        doubles[0] *= count; // TU0008
+                        doubles[0] /= cents; // TU0008
+                        doubles[0] /= count; // TU0008
+                        doubles[0] %= cents; // TU0008
+                        doubles[0] %= count; // TU0008
+                        floats[0] += cents; // TU0008
+                        floats[0] += count; // TU0008
+                        floats[0] -= cents; // TU0008
+                        floats[0] -= count; // TU0008
+                        floats[0] *= cents; // TU0008
+                        floats[0] *= count; // TU0008
+                        floats[0] /= cents; // TU0008
+                        floats[0] /= count; // TU0008
+                        floats[0] %= cents; // TU0008
+                        floats[0] %= count; // TU0008
+                        list[0] += cents; // TU0008
+                        list[0] += count; // TU0008
+                        list[0] -= cents; // TU0008
+                        list[0] -= count; // TU0008
+                        list[0] *= cents; // TU0008
+                        list[0] *= count; // TU0008
+                        list[0] /= cents; // TU0008
+                        list[0] /= count; // TU0008
+                        list[0] %= cents; // TU0008
+                        list[0] %= count; // TU0008
+                        pair.Sum += cents; // TU0008
+                        pair.Sum += count; // TU0008
+                        pair.Sum -= cents; // TU0008
+                        pair.Sum -= count; // TU0008
+                        pair.Sum *= cents; // TU0008
+                        pair.Sum *= count; // TU0008
+                        pair.Sum /= cents; // TU0008
+                        pair.Sum /= count; // TU0008
+                        pair.Sum %= cents; // TU0008
+                        pair.Sum %= count; // TU0008
+                        maybe += cents; // TU0008
+                        maybe += count; // TU0008
+                        maybe -= cents; // TU0008
+                        maybe -= count; // TU0008
+                        maybe *= cents; // TU0008
+                        maybe *= count; // TU0008
+                        maybe /= cents; // TU0008
+                        maybe /= count; // TU0008
+                        maybe %= cents; // TU0008
+                        maybe %= count; // TU0008
+                        given += cents; // TU0008
+                        given += count; // TU0008
+                        given -= cents; // TU0008
+                        given -= count; // TU0008
+                        given *= cents; // TU0008
+                        given *= count; // TU0008
+                        given /= cents; // TU0008
+                        given /= count; // TU0008
+                        given %= cents; // TU0008
+                        given %= count; // TU0008
+                        box.Held += cents; // TU0008
+                        box.Held += count; // TU0008
+                        box.Held -= cents; // TU0008
+                        box.Held -= count; // TU0008
+                        box.Held *= cents; // TU0008
+                        box.Held *= count; // TU0008
+                        box.Held /= cents; // TU0008
+                        box.Held /= count; // TU0008
+                        box.Held %= cents; // TU0008
+                        box.Held %= count; // TU0008
+                        span[0] += cents; // TU0008
+                        span[0] += count; // TU0008
+                        span[0] -= cents; // TU0008
+                        span[0] -= count; // TU0008
+                        span[0] *= cents; // TU0008
+                        span[0] *= count; // TU0008
+                        span[0] /= cents; // TU0008
+                        span[0] /= count; // TU0008
+                        span[0] %= cents; // TU0008
+                        span[0] %= count; // TU0008
+                        d += cents * 2; // TU0008
+                        d += all[0]; // TU0008
+                        d += one.Sum(); // TU0008
+                        maybe += maybeCount; // TU0008
+                        d += (short)1 + count; // TU0008
+                        meters += cents; // TU0008
+                        accumulator += cents; // TU0008
+                        accumulator -= count; // TU0008
+                        own += cents; // TU0008
+                        own.Value += count; // TU0008
+                        holder.Total += cents; // TU0008
+                        checked { d += cents; } // TU0008
+                        d += Cents; // TU0008
+                        d += flag ? count : 0; // TU0008
+                        d += -cents; // TU0008
+                        d += count++; // TU0008
+                        half += small; // TU0008
+                        native += cents; // TU0008
+                }
+            }
+            """;
+        var reported = (await Analysis.DiagnoseAsync(source))
+            .Where(diagnostic => diagnostic.Id == "TU0008")
+            .Select(diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition.Line)
+            .ToHashSet();
+
+        var unreported = source.Split('\n')
+            .Select((text, line) => (text, line))
+            .Where(written => written.text.TrimEnd().EndsWith("// TU0008", StringComparison.Ordinal) && !reported.Contains(written.line))
+            .Select(written => written.text.Trim());
+        Assert.Empty(unreported);
+    }
 }
