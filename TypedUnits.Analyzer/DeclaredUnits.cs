@@ -33,13 +33,16 @@ internal sealed class DeclaredUnits
         parameters.Any(parameter => parameter.RefKind != RefKind.Out && IsSame(Of(parameter)));
 
     /// <summary>
-    /// Whether what a method returns has no unit yet: <c>Same</c> without a parameter that says which.
+    /// Whether what a method returns has no unit yet: <c>Same</c> without a parameter that says which. The elements of a
+    /// tuple may be of different units, so a tuple keeps <c>Same</c> as a unit.
     /// </summary>
-    public bool ReturnsOpen(IMethodSymbol method) => IsSame(OfReturn(method)) && !TakesSame(method.Parameters);
+    public bool ReturnsOpen(IMethodSymbol method) =>
+        IsSame(OfReturn(method)) && !TakesSame(method.Parameters) && Numbers.TupleIn(method.ReturnType) is null;
 
     /// <summary>The same for what a method gives through one of its parameters.</summary>
     public bool WritesOpen(IMethodSymbol method, IParameterSymbol parameter) =>
-        parameter.RefKind == RefKind.Out && IsSame(Of(parameter)) && !TakesSame(method.Parameters);
+        parameter.RefKind == RefKind.Out && IsSame(Of(parameter)) && !TakesSame(method.Parameters)
+        && Numbers.TupleIn(parameter.Type) is null;
 
     /// <summary>
     /// The same for a property of a number. The property of a record's positional parameter is given any number through

@@ -187,6 +187,29 @@ public sealed class ParserTests
         """);
 
     [Fact]
+    public Task ATupleIsNotOpenBecauseItsElementsMayBeOfDifferentUnits() => Analysis.CheckAsync("""
+        sealed class Usd : Unit;
+        sealed class Eur : Unit;
+
+        class C
+        {
+            [Usd] decimal fee;
+            [Eur] decimal tax;
+
+            [return: Same] static (decimal, decimal) Pair() => (0, 0);
+
+            static void Out([Same] out (decimal, decimal) pair) => pair = (0, 0);
+
+            void M()
+            {
+                (fee, tax) = Pair(); // TU0001
+                Out(out var both);
+                fee = both.Item1; // TU0002
+            }
+        }
+        """);
+
+    [Fact]
     public Task OnInterfacesOverridesAndDelegates() => Analysis.CheckAsync("""
         sealed class Usd : Unit;
         sealed class Eur : Unit;
