@@ -202,7 +202,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
     /// <summary>The locals that a number that was read comes from take the unit that it meets.</summary>
     public static void Take(UnitValue value, UnitValue unit, IOperation at)
     {
-        if (value.IsOpen && unit.IsKnown)
+        if (value.IsOpen && unit.IsKnown && !unit.GivesNone)
         {
             var taken = UnitValue.Known(unit.Unit, unit.Origins).WithExact(unit.Exact).WithReadAs(value.ReadAs);
             foreach (var source in value.Sources)

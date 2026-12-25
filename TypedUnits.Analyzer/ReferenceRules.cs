@@ -70,7 +70,8 @@ internal sealed class ReferenceRules(MemberState member)
             return UnitValue.Open.Through(property.Type);
         }
 
-        return declared ?? OfObject(reference.Instance, property.OriginalDefinition.Type, property.Type, property.ContainingType);
+        return (IsWritten(reference) ? member.Declared.Written(property) : declared)
+            ?? OfObject(reference.Instance, property.OriginalDefinition.Type, property.Type, property.ContainingType);
     }
 
     /// <summary>Whether a value is written to what is referred to, which its declaration is held against.</summary>
@@ -86,7 +87,7 @@ internal sealed class ReferenceRules(MemberState member)
     }
 
     public UnitValue Parameter(IParameterReferenceOperation reference) =>
-        member.Declared.Of(reference.Parameter) ?? member.Locals[reference.Parameter];
+        member.Declared.Written(reference.Parameter) ?? member.Locals[reference.Parameter];
 
     public UnitValue Local(ILocalReferenceOperation reference) => member.Locals[reference.Local];
 

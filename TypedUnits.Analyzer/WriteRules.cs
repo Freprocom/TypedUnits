@@ -289,14 +289,14 @@ internal sealed class WriteRules(MemberState member)
         return symbol switch
         {
             IMethodSymbol { AssociatedSymbol: IPropertySymbol property, MethodKind: MethodKind.PropertyGet } => OfProperty(property),
-            IMethodSymbol method => ("return value of '" + method.Name + "'", member.Declared.OfReturn(method)),
+            IMethodSymbol method => ("return value of '" + method.Name + "'", member.Declared.WrittenReturn(method)),
             IPropertySymbol property => OfProperty(property),
             _ => ("", null),
         };
     }
 
     private (string Name, UnitValue? Unit) OfProperty(IPropertySymbol property) =>
-        ("property '" + property.Name + "'", member.Declared.Of(property));
+        ("property '" + property.Name + "'", member.Declared.Written(property));
 
     private UnitValue Write(IOperation target, Operand value)
     {

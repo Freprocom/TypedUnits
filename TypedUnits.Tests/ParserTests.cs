@@ -57,6 +57,75 @@ public sealed class ParserTests
         """);
 
     [Fact]
+    public Task InAParserTheReturnGivesALocalNoUnit() => Analysis.CheckAsync("""
+        using System.Threading;
+
+        sealed class Usd : Unit;
+
+        [return: Same] delegate int Parser(string s);
+
+        class C
+        {
+            [Usd] int count;
+
+            [return: Same] static int Clamped(string s, int lowest) => int.TryParse(s, out var seen) && seen >= lowest ? seen : 0;
+
+            [return: Same] static int Lowest(string s, int lowest) =>
+                int.TryParse(s, out var seen) && seen >= lowest // TU0002
+                    ? lowest
+                    : 0;
+
+            static bool TryClamped(string s, int lowest, [Same] out int value)
+            {
+                var found = int.TryParse(s, out var seen) && seen >= lowest;
+                value = found ? seen : 0;
+                return found;
+            }
+
+            [Same] int Stored { get; set; }
+
+            int lowest;
+
+            [Same] int Read
+            {
+                get
+                {
+                    var seen = int.Parse("1");
+                    return seen >= lowest ? seen : 0;
+                }
+            }
+
+            void Store(string s)
+            {
+                var seen = int.Parse(s);
+                Stored = seen;
+                if (seen >= lowest)
+                {
+                    Stored = 0;
+                }
+            }
+
+            void Delegated(int lowest)
+            {
+                Parser parser = s => int.TryParse(s, out var seen) && seen >= lowest ? seen : 0;
+                Parser block = s =>
+                {
+                    var seen = int.Parse(s);
+                    return seen >= lowest ? seen : 0;
+                };
+                count = parser("1");
+            }
+
+            void Used(string s)
+            {
+                count = Clamped(s, 1);
+                TryClamped(s, 1, out count);
+                count = Read;
+            }
+        }
+        """);
+
+    [Fact]
     public Task OnlyWhatHasNoMeaningYetCanBeReturned() => Analysis.CheckAsync("""
         sealed class Usd : Unit;
 

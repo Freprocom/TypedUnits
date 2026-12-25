@@ -235,7 +235,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     private void KeepSame(IDelegateCreationOperation creation, UnitValue value)
     {
         if (creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } || !member.Declared.ReturnsOpen(invoke)
-            || member.Declared.OfReturn(invoke) is not { } declared)
+            || member.Declared.WrittenReturn(invoke) is not { } declared)
         {
             return;
         }

@@ -54,6 +54,17 @@ internal sealed class DeclaredUnits
             .SelectMany(constructor => constructor.Parameters)
             .Any(parameter => parameter.Locations.SequenceEqual(property.Locations));
 
+    /// <summary>The unit that numbers written to a property or parameter are held against.</summary>
+    public UnitValue? Written(ISymbol symbol) =>
+        symbol is IPropertySymbol property && ReadsOpen(property)
+        || symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol method } parameter && WritesOpen(method, parameter)
+            ? Of(symbol)?.GivingNone()
+            : Of(symbol);
+
+    /// <summary>The same for what is returned from a method.</summary>
+    public UnitValue? WrittenReturn(IMethodSymbol method) =>
+        ReturnsOpen(method) ? OfReturn(method)?.GivingNone() : OfReturn(method);
+
     /// <summary>The unit of a field, property or parameter.</summary>
     public UnitValue? Of(ISymbol symbol) => _symbolUnits.GetOrAdd(symbol, Read);
 
