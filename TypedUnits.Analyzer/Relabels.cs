@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,7 +15,9 @@ namespace TypedUnits.Analyzer;
 /// </summary>
 internal sealed class Relabels
 {
-    private static readonly Regex Comment = new(@"^//\s*Unit change:(?<reason>.*)$");
+    private const string Words = "Unit change:";
+
+    private static readonly Regex Comment = new(@"^//\s*" + Words + "(?<reason>.*)$");
 
     private readonly ConcurrentDictionary<Location, bool> _used = new();
 
@@ -49,6 +52,12 @@ internal sealed class Relabels
     {
         foreach (var tree in context.Compilation.SyntaxTrees)
         {
+            // A tree without these words has no such comment, and walking all its trivia would make all its nodes.
+            if (tree.GetText(context.CancellationToken).ToString().IndexOf(Words, StringComparison.Ordinal) < 0)
+            {
+                continue;
+            }
+
             foreach (var reason in Reasons(tree.GetRoot(context.CancellationToken).DescendantTrivia()))
             {
                 var location = reason.GetLocation();
