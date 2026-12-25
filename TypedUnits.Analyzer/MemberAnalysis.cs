@@ -15,6 +15,7 @@ internal sealed class MemberAnalysis
     private readonly Dictionary<IOperation, UnitValue> _values = [];
     private readonly LocalUnits _locals = new();
     private readonly UnitChecks _checks;
+    private readonly ArgumentLists _lists;
     private readonly MemberState _member;
     private readonly OperationValues _evaluation;
 
@@ -29,10 +30,10 @@ internal sealed class MemberAnalysis
     {
         _declarations = declarations;
         _context = context;
-        _checks = new UnitChecks(
-            context.ReportDiagnostic,
-            operation => _values.TryGetValue(operation, out var value) ? value : UnitValue.Plain,
-            symbols.ExactIn);
+        UnitValue ValueOf(IOperation? operation) =>
+            operation is not null && _values.TryGetValue(operation, out var value) ? value : UnitValue.Plain;
+        _lists = new ArgumentLists(ValueOf);
+        _checks = new UnitChecks(context.ReportDiagnostic, ValueOf, symbols.ExactIn, _lists);
         _member = new MemberState(symbols, declared, _values, _locals, _checks, context.OwningSymbol, relabels, context.CancellationToken);
         _evaluation = new OperationValues(_member);
     }
@@ -57,10 +58,11 @@ internal sealed class MemberAnalysis
             Evaluate(steps);
             passes++;
         }
-        while (_locals.EndPass());
+        while (_locals.EndPass(_lists));
 
         _checks.Reporting = true;
         Evaluate(steps);
+        _checks.ReportLists();
         CheckInnerDeclarations(steps);
         return passes + 1;
     }
@@ -89,6 +91,7 @@ internal sealed class MemberAnalysis
     private void Evaluate(List<(IOperation Operation, bool Entering)> steps)
     {
         _member.BeginPass();
+        _lists.BeginPass();
         foreach (var (operation, entering) in steps)
         {
             _context.CancellationToken.ThrowIfCancellationRequested();

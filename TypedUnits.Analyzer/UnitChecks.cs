@@ -29,7 +29,8 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
 }
 
 /// <summary>Says whether units fit each other, and reports the ones that don't once reporting is on.</summary>
-internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, UnitValue> valueOf, Func<UnitValue, Origin?> exactIn)
+internal sealed class UnitChecks(
+    Action<Diagnostic> report, Func<IOperation, UnitValue> valueOf, Func<UnitValue, Origin?> exactIn, ArgumentLists lists)
 {
     private readonly HashSet<(string Id, Location At, string Arguments)> _reported = [];
 
@@ -188,7 +189,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
             return fits;
         }
 
-        Take(value.Value, target.Value, at);
+        Take(value, target.Value, at);
         if (!KeepRead(value, target, at))
         {
             return false;
@@ -215,18 +216,61 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
         return true;
     }
 
-    /// <summary>The locals that a number that was read comes from take the unit that it meets.</summary>
-    public static void Take(UnitValue value, UnitValue unit, IOperation at)
+    /// <summary>
+    /// A number without a unit yet that meets a declared place: the locals it comes from take the unit of the place,
+    /// and its argument list is told of it.
+    /// </summary>
+    public void Take(Operand value, UnitValue unit, IOperation at)
     {
-        if (value.IsOpen && unit.IsKnown && !unit.GivesNone)
+        // A place that is declared Plain has no unit to give, but it is a place of another unit than one that has.
+        if (!value.Value.IsOpen || unit.GivesNone || !(unit.IsKnown || unit.IsDeclaredPlain))
         {
-            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithRange(unit.Range).WithExact(unit.Exact).WithReadAs(value.ReadAs);
-            foreach (var source in value.Sources)
+            return;
+        }
+
+        var list = ArgumentLists.Of(value.Operation);
+        if (list is not null)
+        {
+            lists.Add(list, value, unit);
+        }
+
+        if (unit.IsKnown)
+        {
+            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithRange(unit.Range).WithExact(unit.Exact)
+                .WithReadAs(value.Value.ReadAs);
+            foreach (var source in value.Value.Sources)
             {
-                source.Want(taken, at.Syntax.SpanStart);
+                source.Want(taken, at.Syntax.SpanStart, list);
             }
         }
     }
+
+    /// <summary>Reports each argument list whose numbers without a unit yet go to places of different units, on the first of them.</summary>
+    public void ReportLists()
+    {
+        foreach (var list in lists.Mixed())
+        {
+            var passed = list.OrderBy(one => one.At.Syntax.SpanStart).ToArray();
+            var names = passed.Select(one => one.Name).Distinct().ToArray();
+            var units = passed.GroupBy(one => one.Unit.UnitName)
+                .Select(unit => (Name: unit.Key, Numbers: unit.Select(one => one.Name).Distinct().ToArray()))
+                .ToArray();
+
+            // With one number for each unit, the two are named in the same order.
+            var paired = units.Length == names.Length && units.All(unit => unit.Numbers.Length == 1);
+            var numbers = names.Length == 1 ? names[0] + " has no unit of its own and goes"
+                : paired ? Listed(names) + " have no unit of their own and go"
+                : "Numbers without a unit of their own go";
+            var places = paired || names.Length == 1
+                ? Listed(units.Select(unit => unit.Name).ToArray())
+                : Listed(units.Select(unit => unit.Name + " (" + Listed(unit.Numbers) + ")").ToArray());
+            Report(Diagnostics.OpenUnits, passed[0].At, passed.SelectMany(one => one.Unit.Origins), numbers, places);
+        }
+    }
+
+    private static string Listed(string[] items) => items.Length == 1
+        ? items[0]
+        : string.Join(", ", items.Take(items.Length - 1)) + " and " + items[items.Length - 1];
 
     /// <summary>
     /// Reports a number that was read as a floating one and gets into an exact unit in a type that isn't floating: a

@@ -25,7 +25,7 @@ static class Program
     {
         using var document = JsonDocument.Parse("""{ "price": "10.5", "size": "4", "fee": 0.25 }""");
         var root = document.RootElement;
-        var quote = new Quote(Json.Number(root, "price"), Json.Number(root, "size"));
+        var quote = new Quote(Json.Number(root, "price"), Json.Number(root, "size").As<Share>());
         var fee = root.GetProperty("fee").GetDecimal();
         Console.WriteLine((Cost(quote) + fee).ToString(CultureInfo.InvariantCulture));
         Console.WriteLine(Cost(quote) + quote.Size); // TU0001

@@ -26,6 +26,7 @@ public sealed class UnitsAnalyzer : DiagnosticAnalyzer
             Diagnostics.InexactType,
             Diagnostics.LibraryTwice,
             Diagnostics.Unreadable,
+            Diagnostics.OpenUnits,
             Diagnostics.UnreadableReference);
 
     public override void Initialize(AnalysisContext context)

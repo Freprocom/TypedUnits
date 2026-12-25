@@ -88,6 +88,14 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor OpenUnits = new(
+        "TU0011",
+        "Numbers without a unit go to places of different units",
+        "{0} to different units here: {1}. Give the numbers of all but one unit their .As<...>().",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     /// <summary>The same for a declaration of another assembly, which is reported when the compilation ends.</summary>
     public static readonly DiagnosticDescriptor UnreadableReference = new(
         "TU0010",

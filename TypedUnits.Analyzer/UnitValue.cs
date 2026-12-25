@@ -292,7 +292,10 @@ internal sealed class UnitValue
 
         if (!parts.Any(part => part.Value.CarriesUnits))
         {
-            return parts.All(part => part.Value.Kind == UnitKind.Constant) ? Constant : Plain;
+            // Beside constants, what a reported mistake left stays quiet.
+            return parts.All(part => part.Value.Kind == UnitKind.Constant) ? Constant
+                : parts.All(part => part.Value.Kind is UnitKind.Constant or UnitKind.Failed) ? Failed
+                : Plain;
         }
 
         return new UnitValue(UnitKind.Grouped, UnitProduct.Empty, ImmutableArray<Origin>.Empty)

@@ -27,6 +27,30 @@ public sealed class GrowthTests
         Assert.True(large < 2 * Times * small, $"{small} bytes, then {large} bytes for {Times} times the locals");
     }
 
+    [Fact]
+    public async Task AListOfManyArgumentsAllocatesAsTheSourceGrows()
+    {
+        await ListAllocatedAsync(Locals);
+        var small = await ListAllocatedAsync(Locals);
+        var large = await ListAllocatedAsync(Times * Locals);
+
+        Assert.True(large < 2 * Times * small, $"{small} bytes, then {large} bytes for {Times} times the arguments");
+    }
+
+    /// <summary>One list whose numbers go to two units, each from a local of its own.</summary>
+    private static async Task<long> ListAllocatedAsync(int arguments)
+    {
+        var locals = string.Concat(Enumerable.Range(0, arguments)
+            .Select(i => string.Format(CultureInfo.InvariantCulture, "        var x{0} = decimal.Parse(s);\n", i)));
+        var passed = string.Join(", ", Enumerable.Range(0, arguments).Select(i => "x" + i.ToString(CultureInfo.InvariantCulture)));
+        var source = "class C\n{\n    static void Take([Second] decimal first, [Metre] params decimal[] others) { }\n\n"
+            + "    void M(string s)\n    {\n" + locals + "        Take(" + passed + ");\n    }\n}\n";
+
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        await Analysis.MeasureAsync(source);
+        return GC.GetTotalAllocatedBytes(precise: true) - before;
+    }
+
     private static async Task<long> AllocatedAsync(string write, int locals)
     {
         var chain = string.Concat(Enumerable.Range(1, locals - 1)

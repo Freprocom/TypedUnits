@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace TypedUnits.Analyzer;
 
@@ -131,7 +132,7 @@ internal sealed class LocalUnits
         {
             Join(local, value);
         }
-        else if (value.CarriesUnits || (value.Kind == UnitKind.Failed && local.IsPending))
+        else if (!local.IsRefused && (value.CarriesUnits || (value.Kind == UnitKind.Failed && local.IsPending)))
         {
             local.Value = Kept(local, value);
             _changed = true;
@@ -184,7 +185,7 @@ internal sealed class LocalUnits
     }
 
     /// <summary>Ends one pass. Returns whether another pass is needed.</summary>
-    public bool EndPass()
+    public bool EndPass(ArgumentLists lists)
     {
         var counting = !_counted;
         _counted = true;
@@ -194,7 +195,7 @@ internal sealed class LocalUnits
             return true;
         }
 
-        if (Decide())
+        if (Decide(lists))
         {
             Restart();
             return true;
@@ -204,7 +205,7 @@ internal sealed class LocalUnits
             ?? _inSourceOrder.Find(local => local.IsPending);
         if (stuck is null)
         {
-            return false;
+            return Refuse(lists);
         }
 
         // After the counting pass nothing has had a chance to settle yet.
@@ -217,13 +218,38 @@ internal sealed class LocalUnits
     }
 
     /// <summary>
+    /// Once nothing else gives the locals of a list with different units a unit, they take none. Returns whether one was
+    /// refused one.
+    /// </summary>
+    private bool Refuse(ArgumentLists lists)
+    {
+        var refused = lists.Refuse();
+        foreach (var local in refused)
+        {
+            local.Refuse();
+        }
+
+        if (refused.Count > 0)
+        {
+            Restart();
+        }
+
+        return refused.Count > 0;
+    }
+
+    /// <summary>
     /// Settles what the locals that hold a number that was read are: each takes the unit of the first place in the
     /// source that asks for one, or is a plain number where something is computed in it before that. Returns whether
     /// one was settled.
     /// </summary>
-    private bool Decide()
+    private bool Decide(ArgumentLists lists)
     {
         var open = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain).ToArray();
+        foreach (var local in open)
+        {
+            local.Ask(lists);
+        }
+
         var wanting = open.Where(local => local.MayTake).ToArray();
 
         if (wanting.Length > 0)
@@ -352,7 +378,7 @@ internal sealed class LocalUnits
         {
             Join(local, value);
         }
-        else if (value.CarriesUnits)
+        else if (value.CarriesUnits && !local.IsRefused)
         {
             Set(local, Kept(local, value));
         }
@@ -460,6 +486,15 @@ internal sealed class LocalUnits
             }
         }
 
+        /// <summary>Whether it was refused a unit, and is quiet from there on whatever is written to it.</summary>
+        public bool IsRefused { get; private set; }
+
+        public void Refuse()
+        {
+            IsRefused = true;
+            _taken = UnitValue.Failed;
+        }
+
         /// <summary>From here on it is a plain number.</summary>
         public void KeepPlain() => _keptPlain = true;
 
@@ -474,17 +509,25 @@ internal sealed class LocalUnits
 
         public void Computed(int at) => _computedAt = _computedAt < at ? _computedAt : at;
 
+        private readonly List<(UnitValue Unit, int At, IOperation? List)> _asked = [];
+
         /// <summary>The unit that the first use in the source asks a number that was read for.</summary>
         public UnitValue? Wanted { get; private set; }
 
         public int WantedAt => _wantedAt;
 
-        public void Want(UnitValue unit, int at)
+        public void Want(UnitValue unit, int at, IOperation? list) => _asked.Add((unit, at, list));
+
+        /// <summary>Picks what is wanted from the uses of this pass, leaving out the lists that give no unit.</summary>
+        public void Ask(ArgumentLists lists)
         {
-            if (Wanted is null || at < _wantedAt)
+            foreach (var (unit, at, list) in _asked)
             {
-                Wanted = unit;
-                _wantedAt = at;
+                if ((Wanted is null || at < _wantedAt) && (list is null || lists.Gives(list)))
+                {
+                    Wanted = unit;
+                    _wantedAt = at;
+                }
             }
         }
 
@@ -506,6 +549,7 @@ internal sealed class LocalUnits
         public void BeginPass()
         {
             Wanted = null;
+            _asked.Clear();
             _seen = 0;
             _waiting = false;
             _failed = false;

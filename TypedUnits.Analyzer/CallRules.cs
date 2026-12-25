@@ -123,6 +123,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return Copy(invocation);
         }
 
+        HoldReceiver(invocation);
         if (ReadingCalls.Returns(method))
         {
             return UnitValue.Open.Through(method.ReturnType);
@@ -143,6 +144,18 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         member.KeepExactUse(
             declared, method.OriginalDefinition.ReturnType, method.ReturnType, "return value of '" + method.Name + "'", invocation);
         return member.Declared.ReturnsOpen(method) ? UnitValue.Open.Through(method.ReturnType) : declared ?? generic ?? UnitValue.Plain;
+    }
+
+    /// <summary>The receiver of a method of an extension block is held against the block's parameter.</summary>
+    private void HoldReceiver(IInvocationOperation invocation)
+    {
+        if (invocation.Instance is { } receiver
+            && invocation.TargetMethod.ContainingType is { IsExtension: true, ExtensionParameter: { } extended }
+            && member.Declared.Of(extended) is { } unit)
+        {
+            var name = "parameter '" + extended.Name + "'";
+            member.Checks.Require(member.OperandOf(receiver), Operand.Declared(unit, receiver, name), receiver);
+        }
     }
 
     /// <summary>
@@ -314,7 +327,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         // As says the unit of a number that was read, and the local it is in has it from here too.
-        UnitChecks.Take(receiver.Value, given, invocation);
+        member.Checks.Take(receiver, given, invocation);
         if (!member.Checks.KeepRead(receiver, new Operand(given.WithExact(member.Symbols.ExactClass(unit)), invocation), invocation))
         {
             return UnitValue.Failed;

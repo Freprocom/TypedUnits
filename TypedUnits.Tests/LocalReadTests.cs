@@ -83,9 +83,9 @@ public sealed class LocalReadTests
             void Deconstructed(string s)
             {
                 var (price, size) = (decimal.Parse(s), decimal.Parse(s));
-                var level = new Level(price, size);
-                tax = price; // TU0001
-                fee = size; // TU0001
+                var level = new Level(price, size); // TU0001
+                tax = price;
+                fee = size;
             }
 
             void Tuple(string s)
@@ -472,11 +472,11 @@ public sealed class LocalReadTests
         """);
 
     /// <summary>
-    /// What a number without a unit of its own gives up: the declaration says the unit, so nothing else says which of two
-    /// numbers is which. Where <c>As</c> says it at the read, numbers passed in the wrong order are reported.
+    /// The declarations say the units, so nothing else says which of two numbers is which: one list can't take both
+    /// without it. Where <c>As</c> says it at the read, numbers passed in the wrong order are reported.
     /// </summary>
     [Fact]
-    public Task SwappedNumbersAreOnlySeenWithAs() => Analysis.CheckAsync("""
+    public Task SwappedNumbersAreSeen() => Analysis.CheckAsync("""
         sealed class Usd : Unit;
         sealed class Share : Unit;
 
@@ -488,7 +488,7 @@ public sealed class LocalReadTests
             {
                 var price = decimal.Parse(first);
                 var size = decimal.Parse(second);
-                return new Level(size, price);
+                return new Level(size, price); // TU0011
             }
 
             Level Said(string first, string second)
@@ -531,7 +531,7 @@ public sealed class LocalReadTests
 
             void BothRead(string s)
             {
-                var price = decimal.Parse(s);
+                var price = decimal.Parse(s).As<Per<Usd, Share>>();
                 var size = decimal.Parse(s);
                 var cost = price * size;
                 var level = new Level(price, size);
@@ -540,7 +540,7 @@ public sealed class LocalReadTests
 
             void BothReadWrong(string s)
             {
-                var price = decimal.Parse(s);
+                var price = decimal.Parse(s).As<Per<Usd, Share>>();
                 var size = decimal.Parse(s);
                 var cost = price * size;
                 var level = new Level(price, size);
