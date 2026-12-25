@@ -24,17 +24,24 @@ internal sealed class ReferenceRules(MemberState member)
             : reference.Field.CorrespondingTupleField is not null && Numbers.CanHold(reference.Field.Type)
                 && member.ValueOf(reference.Instance) is { Kind: UnitKind.Known or UnitKind.Failed } whole
             ? whole
-            : OfField(reference.Field);
+            : OfField(reference);
 
-    private UnitValue OfField(IFieldSymbol field)
+    private UnitValue OfField(IFieldReferenceOperation reference)
     {
+        var field = reference.Field;
         var declared = member.Declared.Of(field);
 
         // A constant declared Plain is a constant still.
         return field.HasConstantValue && (declared is null || declared.IsDeclaredPlain)
             ? UnitValue.Constant
-            : declared ?? UnitValue.Plain;
+            : declared ?? OfObject(reference.Instance, field.OriginalDefinition.Type, field.Type, field.ContainingType);
     }
+
+    /// <summary>A member of a generic object that is what the object was made for has the object's unit.</summary>
+    private UnitValue OfObject(IOperation? instance, ITypeSymbol originalType, ITypeSymbol type, INamedTypeSymbol containingType) =>
+        instance is not null && TypeParameters.IsOfReceiver(originalType, type, containingType)
+            ? member.ValueOf(instance)
+            : UnitValue.Plain;
 
     public UnitValue Property(IPropertyReferenceOperation reference)
     {
@@ -47,11 +54,7 @@ internal sealed class ReferenceRules(MemberState member)
         var declared = member.Declared.Of(property);
         member.KeepExactUse(
             declared, property.OriginalDefinition.Type, property.Type, "property '" + Qualified(property) + "'", reference);
-        return declared
-            ?? (reference.Instance is not null
-                && TypeParameters.IsOfReceiver(property.OriginalDefinition.Type, property.Type, property.ContainingType)
-                ? member.ValueOf(reference.Instance)
-                : UnitValue.Plain);
+        return declared ?? OfObject(reference.Instance, property.OriginalDefinition.Type, property.Type, property.ContainingType);
     }
 
     public UnitValue Parameter(IParameterReferenceOperation reference) =>

@@ -151,4 +151,46 @@ public sealed class GenericTests
             }
         }
         """);
+
+    [Fact]
+    public Task FieldsOfGenericObjectsHaveTheObjectsUnit() => Analysis.CheckAsync("""
+        [InRange(0, 100)] sealed class Percent : Unit;
+
+        class Box<T>
+        {
+            public T Held = default!;
+            public T[] Many = [];
+            public int Count;
+            [Second] public T Time = default!;
+
+            public Box() { }
+
+            public Box(T held) => Held = held;
+        }
+
+        class C
+        {
+            static void Take([Metre] int metres) { }
+
+            void M([Percent] int share, [Metre] Box<int> metres, [Percent] Box<int> shares, Box<int> plain, [Metre] int m)
+            {
+                var made = new Box<int>(share);
+                made.Held = 50;
+                made.Held = -2; // TU0006
+                shares.Held = 101; // TU0006
+                shares.Many[0] = 102; // TU0006
+                Take(metres.Held);
+                Take(metres.Many[0]);
+                Take(shares.Held); // TU0001
+                Take(metres.Time); // TU0001
+                Take(metres.Count); // TU0002
+                Take(plain.Held); // TU0002
+                metres.Held = m;
+                metres.Held = share; // TU0001
+                Box<int>? none = metres;
+                Take(none?.Held ?? 0);
+                m = metres.Held + 1;
+            }
+        }
+        """);
 }
