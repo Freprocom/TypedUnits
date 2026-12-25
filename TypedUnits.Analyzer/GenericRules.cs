@@ -332,13 +332,33 @@ internal sealed class GenericRules(MemberState member)
 
         var sources = call.Arguments.Take(count)
             .Where(argument => IsSource(argument, type))
-            .SelectMany(argument => Sources(argument, type))
-            .Concat(Elements(call.Creation, type))
+            .SelectMany(argument => Sources(argument, type)
+                .Select(source => (Source: source, ByName: IsFunctionByName(argument))))
+            .Concat(Elements(call.Creation, type).Select(source => (Source: source, ByName: false)))
             .ToArray();
-        return IsOfBaseLibrary(call.Method) || CannotCompute(call.Method, type)
-            ? member.Checks.Choose(sources)
-            : member.Checks.Unify(sources);
+        bool Lost((Operand Source, bool ByName) source) => source.ByName && source.Source.Value.Kind == UnitKind.Plain;
+        var held = sources.Where(source => !Lost(source)).Select(source => source.Source).ToArray();
+        var unit = IsOfBaseLibrary(call.Method) || CannotCompute(call.Method, type)
+            ? member.Checks.Choose(held)
+            : member.Checks.Unify(held);
+
+        // Until such a function is worked out, a unit that the others give isn't known to be the result's.
+        if (sources.Any(source => source.ByName && source.Source.Value.Kind == UnitKind.Pending))
+        {
+            return UnitValue.Waiting(sources.Select(source => source.Source.Value).ToArray());
+        }
+
+        // A call of a function without a unit gives a number without one, whatever it is given. So the result of a call
+        // that such a function is passed to has none either, and is reported only where a unit is asked of it.
+        return sources.Any(Lost) && unit.Kind is not (UnitKind.Failed or UnitKind.Pending)
+            ? UnitValue.Plain
+            : unit;
     }
+
+    /// <summary>Whether an argument is a function that is passed by name or from where it is kept.</summary>
+    private static bool IsFunctionByName(IArgumentOperation argument) =>
+        argument.Parameter is { } parameter && TypeParameters.DelegateOf(parameter.OriginalDefinition.Type) is not null
+        && LambdaOf(argument) is null;
 
     /// <summary>
     /// Whether a method of the user's can't compute with what it is given of a type parameter, so that what it gives

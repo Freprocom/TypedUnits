@@ -19,7 +19,9 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
     /// <summary>How a message writes this side: source text in quotes, unless a name is given.</summary>
     public string Name => name ?? Quoted(Operation);
 
-    public static string Quoted(IOperation operation) => "'" + UnitChecks.TextOf(operation) + "'";
+    /// <summary>A function stands for the numbers it gives.</summary>
+    public static string Quoted(IOperation operation) =>
+        (operation.Type?.TypeKind == TypeKind.Delegate ? "the result of '" : "'") + UnitChecks.TextOf(operation) + "'";
 
     /// <summary>A declared target. A message names it as its declaration does.</summary>
     public static Operand Declared(UnitValue unit, IOperation operation, string name) =>
