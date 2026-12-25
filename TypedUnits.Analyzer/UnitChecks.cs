@@ -36,6 +36,20 @@ internal sealed class UnitChecks(
 
     public bool Reporting { get; set; }
 
+    private bool _writingLocal;
+
+    /// <summary>
+    /// The same as <see cref="Require"/> for what is written into a local, which has no declared unit: it is a place in
+    /// no list.
+    /// </summary>
+    public bool RequireOfLocal(Operand value, Operand local, IOperation at)
+    {
+        _writingLocal = true;
+        var fits = Require(value, local, at);
+        _writingLocal = false;
+        return fits;
+    }
+
     /// <summary>Runs rules for what they work out, without what they would report.</summary>
     public void Quietly(Action rules)
     {
@@ -233,7 +247,7 @@ internal sealed class UnitChecks(
             : null;
 
         // A list is asked for its units once all of it is known.
-        if (ArgumentLists.Of(value.Operation) is { } list)
+        if (!_writingLocal && ArgumentLists.Of(value.Operation) is { } list)
         {
             lists.Add(list, value, unit, taken, at.Syntax.SpanStart);
         }

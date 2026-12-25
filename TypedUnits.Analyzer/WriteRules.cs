@@ -20,7 +20,8 @@ internal sealed class WriteRules(MemberState member)
         OfferToLocal(local, [], value);
         if (!local.IsConst)
         {
-            member.Checks.Require(member.OperandOf(value), new Operand(member.Locals[local], declarator, "'" + local.Name + "'"), value);
+            member.Checks.RequireOfLocal(
+                member.OperandOf(value), new Operand(member.Locals[local], declarator, "'" + local.Name + "'"), value);
         }
 
         return UnitValue.Plain;
@@ -312,9 +313,19 @@ internal sealed class WriteRules(MemberState member)
         }
 
         var held = member.OperandOf(target);
-        var fits = member.Checks.Require(value, held, value.Operation);
+        var fits = IsLocal(target)
+            ? member.Checks.RequireOfLocal(value, held, value.Operation)
+            : member.Checks.Require(value, held, value.Operation);
         return fits ? held.Value : UnitValue.Failed;
     }
+
+    /// <summary>Whether what is written to is a local, an element of one, or a lambda parameter that takes its unit as one.</summary>
+    private bool IsLocal(IOperation target) => target switch
+    {
+        ILocalReferenceOperation => true,
+        IParameterReferenceOperation reference => member.Declared.Of(reference.Parameter) is null,
+        _ => OperationTree.TupleElement(target) is not null,
+    };
 
     /// <summary>
     /// Offers a local, or an element of it, what is written there. A tuple literal offers each element of a split

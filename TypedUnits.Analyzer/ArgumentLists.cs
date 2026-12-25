@@ -54,13 +54,11 @@ internal sealed class ArgumentLists
     /// <summary>
     /// The argument list that a value is in: that of the call whose argument it is, also as an element of a tuple
     /// literal or of a <c>params</c> array, or else the outermost tuple literal it is an element of, or the tuple
-    /// itself. A nested call is a list of its own. Null for a value that is in none, as one that is written into a local
-    /// is.
+    /// itself. A nested call is a list of its own. Null for a value that is in none.
     /// </summary>
     public static IOperation? Of(IOperation value)
     {
         ITupleOperation? tuple = null;
-        var path = new Stack<int>();
         for (IOperation current = value, parent; current.Parent is not null; current = parent)
         {
             parent = current.Parent;
@@ -75,69 +73,21 @@ internal sealed class ArgumentLists
                 case IInvocationOperation { TargetMethod.ContainingType.IsExtension: true } invocation when invocation.Instance == current:
                     return invocation;
                 case ITupleOperation outer:
-                    path.Push(outer.Elements.IndexOf(current));
                     tuple = outer;
                     break;
                 case IConversionOperation:
                     break;
                 default:
-                    return Root(value, tuple, path);
+                    return Root(value, tuple);
             }
         }
 
-        return Root(value, tuple, path);
+        return Root(value, tuple);
     }
 
     /// <summary>The tuple that a value outside any call is a list with: the literal it is an element of, or itself.</summary>
-    private static IOperation? Root(IOperation value, ITupleOperation? tuple, Stack<int> path)
-    {
-        var root = tuple ?? (value.Type is { IsTupleType: true } ? value : null);
-        return root is null || IntoLocal(root, path) ? null : root;
-    }
-
-    /// <summary>
-    /// Whether the element of a tuple literal at this path is written into a local, which has no declared unit: the
-    /// tuple, or a choice of it, is what a local is given, or the element's own target in a deconstruction is one.
-    /// </summary>
-    private static bool IntoLocal(IOperation tuple, Stack<int> path)
-    {
-        var current = tuple;
-        while (current.Parent is IConversionOperation or IConditionalOperation or ICoalesceOperation
-            or ISwitchExpressionArmOperation or ISwitchExpressionOperation)
-        {
-            current = current.Parent;
-        }
-
-        switch (current.Parent)
-        {
-            case IVariableInitializerOperation:
-                return true;
-            case IDeconstructionAssignmentOperation deconstruction:
-                var target = Declared(deconstruction.Target);
-                foreach (var index in path)
-                {
-                    if (target is not ITupleOperation targets)
-                    {
-                        break;
-                    }
-
-                    target = Declared(targets.Elements[index]);
-                }
-
-                // A whole tuple deconstructed into several targets isn't written into one local.
-                return !(path.Count == 0 && target is ITupleOperation) && IsLocal(target);
-            case IAssignmentOperation assignment:
-                return IsLocal(assignment.Target);
-            default:
-                return false;
-        }
-
-        static IOperation Declared(IOperation target) =>
-            target is IDeclarationExpressionOperation declaration ? declaration.Expression : target;
-
-        static bool IsLocal(IOperation target) =>
-            target is ILocalReferenceOperation or ITupleOperation or IDiscardOperation || OperationTree.TupleElement(target) is not null;
-    }
+    private static IOperation? Root(IOperation value, ITupleOperation? tuple) =>
+        tuple ?? (value.Type is { IsTupleType: true } ? value : null);
 
     /// <summary>Asks the locals of each list for the units of its places, unless the list has different ones.</summary>
     public void Ask()

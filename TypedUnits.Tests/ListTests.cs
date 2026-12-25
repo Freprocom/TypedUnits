@@ -205,6 +205,46 @@ public sealed class ListTests
         """);
 
     [Fact]
+    public Task WhatIsWrittenIntoLocalsIsInNoList() => CheckAsync("""
+        class C
+        {
+            [Price] decimal price;
+            [Size] decimal size;
+
+            void Assigned(string a, string b)
+            {
+                var pair = (0m, 0m);
+                pair = (Read.Value(a), Read.Value(b));
+                price = pair.Item1;
+                size = pair.Item2;
+            }
+
+            void Deconstructed(string a, string b)
+            {
+                var pair = (Read.Value(a), Read.Value(b));
+                var (first, second) = pair;
+                price = first;
+                size = second;
+            }
+        }
+        """);
+
+    [Fact]
+    public Task TupleLocalsDeconstructedIntoNestedTargets() => CheckAsync("""
+        class C
+        {
+            [Price] decimal price;
+            [Size] decimal size;
+
+            void M(string a, string b)
+            {
+                var pair = (Read.Value(a), Read.Value(b));
+                (_, (price, size)) = (1, pair); // TU0011
+            }
+        }
+        """);
+
+    [Fact]
     public Task NamedParamsOptionalAndNestedArguments() => CheckAsync("""
         class C
         {
