@@ -94,11 +94,18 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
             }
 
             // One of the values that were read is still one; a sum of them is a number without a unit.
-            var open = operands.FirstOrDefault(operand => operand.Value.IsOpen);
-            return operands.Any(operand => operand.Value.Kind == UnitKind.Plain) ? UnitValue.Plain
-                : open.Operation is null ? UnitValue.Constant
-                : choosing ? open.Value
-                : UnitValue.Plain;
+            var open = operands.Where(operand => operand.Value.IsOpen).Select(operand => operand.Value).ToArray();
+            var plain = operands.Where(operand => operand.Value.Kind == UnitKind.Plain).Select(operand => operand.Value).ToArray();
+
+            // A sum of numbers that were read is computed from them; a choice with a plain number of the user's is that.
+            if (!choosing && (open.Length > 0 || plain.Any(value => value.IsFromOpen)))
+            {
+                return UnitValue.Computed;
+            }
+
+            return plain.Length > 0 ? plain.All(value => value.IsFromOpen) ? UnitValue.Computed : UnitValue.Plain
+                : open.Length == 0 ? UnitValue.Constant
+                : open.Aggregate((first, second) => first.Join(second));
         }
 
         var shared = choosing
@@ -162,6 +169,8 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
             return fits;
         }
 
+        Take(value.Value, target.Value, at);
+
         // A constant may be among the values that a number without a unit yet is chosen from.
         if (value.Value.Kind is UnitKind.Constant or UnitKind.Open && target.Value.Range is { } range)
         {
@@ -181,6 +190,19 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
         }
 
         return true;
+    }
+
+    /// <summary>The locals that a number that was read comes from take the unit that it meets.</summary>
+    public static void Take(UnitValue value, UnitValue unit, IOperation at)
+    {
+        if (value.IsOpen && unit.IsKnown)
+        {
+            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithExact(unit.Exact);
+            foreach (var source in value.Sources)
+            {
+                source.Want(taken, at.Syntax.SpanStart);
+            }
+        }
     }
 
     /// <summary>

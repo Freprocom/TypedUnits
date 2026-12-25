@@ -86,7 +86,12 @@ internal sealed class OperatorRules(MemberState member)
     {
         member.DropRange(increment.Target);
         var value = Kept(increment.OperatorMethod, increment.Target);
-        return increment.OperatorMethod is null ? value.WithoutRange() : value;
+        if (value.IsOpen)
+        {
+            member.MarkPlain(increment.Target);
+        }
+
+        return increment.OperatorMethod is null ? value.Closed().WithoutRange() : value;
     }
 
     public UnitValue Conversion(IConversionOperation conversion)

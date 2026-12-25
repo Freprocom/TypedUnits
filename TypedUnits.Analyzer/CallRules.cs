@@ -286,6 +286,9 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             member.KeepExact(number, given.WithExact(member.Symbols.ExactClass(unit)), null, invocation.Type, invocation);
         }
 
+        // As says the unit of a number that was read, and the local it is in has it from here too.
+        UnitChecks.Take(receiver.Value, given, invocation);
+
         // A constant that is given a unit must be in its range.
         if (receiver.Value.Kind == UnitKind.Constant && !member.Checks.Require(receiver, new Operand(given, invocation), invocation))
         {
@@ -365,6 +368,14 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var numbers = invocation.Arguments
             .Where(argument => argument.Parameter is { } parameter && Numbers.IsNumber(parameter.Type))
             .ToArray();
+        if (invocation.TargetMethod.Name == "Add")
+        {
+            foreach (var argument in numbers.Where(argument => numbers.All(one => !member.ValueOf(one.Value).IsKnown)))
+            {
+                member.MarkPlain(argument.Value);
+            }
+        }
+
         foreach (var target in numbers.Where(argument => argument.Parameter?.RefKind == RefKind.Ref))
         {
             // What is declared Plain takes no unit from the others.

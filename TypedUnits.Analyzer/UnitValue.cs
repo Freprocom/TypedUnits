@@ -42,6 +42,9 @@ internal sealed class UnitValue
     public static readonly UnitValue Failed = new(UnitKind.Failed, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
     public static readonly UnitValue Pending = new(UnitKind.Pending, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
 
+    /// <summary>A number without a unit that was computed from numbers without a unit yet.</summary>
+    public static readonly UnitValue Computed = new(UnitKind.Plain, UnitProduct.Empty, ImmutableArray<Origin>.Empty) { IsFromOpen = true };
+
     public static readonly UnitValue Open = new(UnitKind.Open, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
 
     private UnitValue(UnitKind kind, UnitProduct unit, ImmutableArray<Origin> origins, LocalUnits.Local? waitsOn = null)
@@ -60,6 +63,11 @@ internal sealed class UnitValue
     public UnitProduct Unit { get; }
 
     public ImmutableArray<Origin> Origins { get; }
+
+    public bool IsFromOpen { get; private set; }
+
+    /// <summary>The locals that a number without a unit yet comes from. They take the unit that it takes.</summary>
+    public ImmutableArray<LocalUnits.Local> Sources { get; private set; } = ImmutableArray<LocalUnits.Local>.Empty;
 
     /// <summary>The values the number can have, where its unit's range is still known to hold.</summary>
     public UnitRange? Range { get; private set; }
@@ -97,6 +105,11 @@ internal sealed class UnitValue
             return Changed(Parts.Select(part => (part.Key, part.Value.Join(other.Part(part.Key)))));
         }
 
+        if (IsOpen && other.IsOpen)
+        {
+            return From(other.Sources);
+        }
+
         if (IsOpen && other.CarriesUnits)
         {
             return other;
@@ -109,10 +122,33 @@ internal sealed class UnitValue
     public UnitValue Closed() =>
         Under is { } under ? Rebuilt(under.Closed(), Beside.ToImmutableSortedDictionary(one => one.Key, one => one.Value.Closed()))
         : Kind == UnitKind.Grouped ? Changed(Parts.Select(part => (part.Key, part.Value.Closed())))
-        : IsOpen ? Plain
+        : IsOpen ? Computed
         : this;
 
     public bool IsOpen => Kind == UnitKind.Open;
+
+    /// <summary>
+    /// The value as a local keeps it: a number without a unit yet stays one as the local's own, the last type argument
+    /// of numbers. Elements of a group and what is beside it can't take a unit later, so there it is a plain number.
+    /// </summary>
+    public UnitValue Storable() =>
+        Under is { } under ? Rebuilt(under.Storable(), Beside.ToImmutableSortedDictionary(one => one.Key, one => one.Value.Closed()))
+        : Kind == UnitKind.Grouped ? Closed()
+        : this;
+
+    /// <summary>Whether the number itself has no unit yet, also with others beside it.</summary>
+    public bool IsOpenNumber => Main.IsOpen;
+
+    /// <summary>The value with another one for the number itself.</summary>
+    public UnitValue WithMain(Func<UnitValue, UnitValue> change) =>
+        Under is { } under ? Rebuilt(change(under), Beside) : change(this);
+
+    /// <summary>A number without a unit yet that also comes from these locals, or this one where they are among its own.</summary>
+    public UnitValue From(params IEnumerable<LocalUnits.Local> locals)
+    {
+        var added = locals.Except(Sources).ToImmutableArray();
+        return added.IsEmpty ? this : new UnitValue(Kind, Unit, Origins) { Sources = Sources.AddRange(added) };
+    }
 
     /// <summary>A group with these elements, or this one where none of them is another.</summary>
     private UnitValue Changed(IEnumerable<(string Name, UnitValue Value)> parts)
@@ -161,6 +197,7 @@ internal sealed class UnitValue
 
         return new UnitValue(main.Kind, main.Unit, main.Origins)
         {
+            Sources = main.Sources,
             Range = main.Range,
             Exact = main.Exact,
             Parts = main.Parts,
@@ -290,9 +327,13 @@ internal sealed class UnitValue
             return other;
         }
 
-        return Kind == UnitKind.Constant && other.Kind == UnitKind.Constant
-            ? Constant
-            : Known(Unit.Multiply(other.Unit, power), FactorOrigins.Concat(other.FactorOrigins).Distinct().ToImmutableArray());
+        if (Kind == UnitKind.Constant && other.Kind == UnitKind.Constant)
+        {
+            return Constant;
+        }
+
+        var product = Known(Unit.Multiply(other.Unit, power), FactorOrigins.Concat(other.FactorOrigins).Distinct().ToImmutableArray());
+        return !product.IsKnown && (IsOpen || IsFromOpen || other.IsOpen || other.IsFromOpen) ? Computed : product;
     }
 
     /// <summary>A factor declared <c>Plain</c> isn't where the unit of a product comes from.</summary>

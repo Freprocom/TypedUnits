@@ -90,6 +90,7 @@ internal sealed class MemberAnalysis
         foreach (var (operation, entering) in steps)
         {
             _context.CancellationToken.ThrowIfCancellationRequested();
+            _locals.At = operation.Syntax.SpanStart;
             if (entering)
             {
                 _evaluation.Enter(operation);
@@ -105,9 +106,17 @@ internal sealed class MemberAnalysis
     private void SplitLocals(IOperation operation)
     {
         if (operation is IAssignmentOperation { Value: { } value } write and not ICompoundAssignmentOperation
-            && OperationTree.WithoutConversions(value) is ITupleOperation literal)
+            && OperationTree.WithoutConversions(value) is ITupleOperation literal
+            && OperationTree.TupleTarget(write.Target) is { } whole)
         {
-            SplitByLiteral(write.Target, literal);
+            SplitByLiteral(whole.Local, whole.Path, literal);
+        }
+
+        // A tuple local declared with a literal keeps the unit of each element on its own too.
+        if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial, Symbol: { Type.IsTupleType: true } declared }
+            && OperationTree.WithoutConversions(initial) is ITupleOperation first)
+        {
+            SplitByLiteral(declared, [], first);
         }
 
         var written = operation switch
@@ -127,22 +136,18 @@ internal sealed class MemberAnalysis
     }
 
     /// <summary>A tuple literal written to a tuple local writes each of its elements, the nested ones too.</summary>
-    private void SplitByLiteral(IOperation target, ITupleOperation literal)
+    private void SplitByLiteral(ILocalSymbol local, IReadOnlyList<string> at, ITupleOperation literal)
     {
-        if (OperationTree.TupleTarget(target) is not { } written)
-        {
-            return;
-        }
-
         var pending = new Stack<(IReadOnlyList<string> Path, ITupleOperation Literal)>();
-        pending.Push((written.Path, literal));
+        pending.Push((at, literal));
+        _locals.Split(local, at);
         while (pending.Count > 0)
         {
             var (path, tuple) = pending.Pop();
             for (var i = 0; i < tuple.Elements.Length; i++)
             {
                 IReadOnlyList<string> element = [.. path, "Item" + (i + 1)];
-                _locals.Split(written.Local, element);
+                _locals.Split(local, element);
                 if (OperationTree.WithoutConversions(tuple.Elements[i]) is ITupleOperation nested)
                 {
                     pending.Push((element, nested));

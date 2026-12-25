@@ -12,6 +12,9 @@ namespace TypedUnits.Analyzer;
 /// </summary>
 internal sealed class LocalUnits
 {
+    /// <summary>Of locals that are written from each other, this many take their unit first.</summary>
+    private const int FirstOfACircle = 1;
+
     private readonly Dictionary<ISymbol, Local> _locals = new(SymbolEqualityComparer.Default);
     private readonly List<Local> _inSourceOrder = [];
     private readonly Dictionary<ISymbol, List<ISymbol>> _aliased = new(SymbolEqualityComparer.Default);
@@ -125,7 +128,8 @@ internal sealed class LocalUnits
             return;
         }
 
-        value = value.Closed();
+        value = value.Storable();
+        local.SawPlain(value, At);
         if (local.Value.CarriesUnits)
         {
             Join(local, value);
@@ -136,6 +140,24 @@ internal sealed class LocalUnits
             _changed = true;
         }
     }
+
+    /// <summary>The local, or the element of it, has a plain number computed in it.</summary>
+    public void MarkPlain(ISymbol symbol, IReadOnlyList<string> path)
+    {
+        _locals.TryGetValue(symbol, out var local);
+        foreach (var element in path)
+        {
+            if (local is null || !local.Elements.TryGetValue(element, out local))
+            {
+                return;
+            }
+        }
+
+        local?.Computed(At);
+    }
+
+    /// <summary>Where in the source the operation that is being evaluated is.</summary>
+    public int At { get; set; }
 
     /// <summary>The local, or the element of it, has no range from here on, whatever is written to it.</summary>
     public void DropRange(ISymbol symbol, IReadOnlyList<string> path)
@@ -172,6 +194,34 @@ internal sealed class LocalUnits
         if (_changed)
         {
             _changed = false;
+            return true;
+        }
+
+        // Each takes the unit of the first place in the source that asks for one.
+        var wanting = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain && local.MayTake).ToArray();
+        // One that was written from another waits for that one, so that it gets what the other takes.
+        var waiting = new HashSet<Local>(wanting);
+        var free = wanting.Where(local => !local.Value.Main.Sources.Any(source => source != local && waiting.Contains(source))).ToArray();
+        foreach (var local in free.Length > 0 ? free : wanting.OrderBy(local => local.WantedAt).Take(FirstOfACircle).ToArray())
+        {
+            var wanted = local.Wanted!;
+            local.Value = local.Value.WithMain(_ => wanted);
+        }
+
+        if (wanting.Length > 0)
+        {
+            return true;
+        }
+
+        // Arithmetic in one before any unit was asked of it leaves a plain number.
+        var computed = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain && local.IsComputed).ToArray();
+        foreach (var local in computed)
+        {
+            local.MakePlain();
+        }
+
+        if (computed.Length > 0)
+        {
             return true;
         }
 
@@ -214,7 +264,15 @@ internal sealed class LocalUnits
             return UnitValue.Group(local.Elements.Select(element => (element.Key, ValueOf(element.Value))).ToArray());
         }
 
-        return local.IsPending ? UnitValue.PendingOn(local) : local.Value;
+        if (local.IsPending)
+        {
+            return UnitValue.PendingOn(local);
+        }
+
+        // With a plain number of the user's in it, it isn't a number that was read.
+        return !local.Value.IsOpenNumber ? local.Value
+            : local.IsPlain ? local.Value.WithMain(_ => UnitValue.Plain)
+            : local.Value.WithMain(main => main.From(local));
     }
 
     private Local New(ITypeSymbol type, bool staysConstant)
@@ -253,11 +311,13 @@ internal sealed class LocalUnits
             return;
         }
 
-        value = value.Closed();
+        value = value.Storable();
         if (!_counted)
         {
             local.Writes++;
         }
+
+        local.SawPlain(value, At);
 
         // A write that waits only for the local it writes, as in a = a + 1, says nothing new about it.
         local.Seen(ReferenceEquals(value.WaitsOn, local) ? UnitKind.Constant : value.Kind);
@@ -311,6 +371,9 @@ internal sealed class LocalUnits
         private bool _failed;
         private bool _plain;
         private bool _constant;
+        private bool _everPlain;
+        private int? _computedAt;
+        private int _wantedAt;
 
         public ITypeSymbol Type { get; } = type;
 
@@ -332,10 +395,51 @@ internal sealed class LocalUnits
 
         public bool IsPending => Value.Kind == UnitKind.Pending;
 
+        /// <summary>Whether it was given a number without a unit of the user's, in any pass.</summary>
+        public bool IsPlain => _everPlain;
+
+        /// <summary>Whether something is computed in it from a number without a unit yet.</summary>
+        public bool IsComputed => _computedAt is not null;
+
+        /// <summary>Whether a use asks for a unit, before anything is computed in it.</summary>
+        public bool MayTake => Wanted is not null && (_computedAt is null || _wantedAt < _computedAt);
+
+        public void MakePlain() => _everPlain = true;
+
+        public void Computed(int at) => _computedAt = _computedAt < at ? _computedAt : at;
+
+        /// <summary>The unit that the first use in the source asks a number that was read for.</summary>
+        public UnitValue? Wanted { get; private set; }
+
+        public int WantedAt => _wantedAt;
+
+        public void Want(UnitValue unit, int at)
+        {
+            if (Wanted is null || at < _wantedAt)
+            {
+                Wanted = unit;
+                _wantedAt = at;
+            }
+        }
+
+        /// <summary>A number without a unit is put into it: one of the user's, or one computed from numbers that were read.</summary>
+        public void SawPlain(UnitValue value, int at)
+        {
+            if (value.IsFromOpen)
+            {
+                Computed(at);
+            }
+            else if (value.Kind == UnitKind.Plain)
+            {
+                MakePlain();
+            }
+        }
+
         public bool MaySettle => _seen == Writes && !_waiting;
 
         public void BeginPass()
         {
+            Wanted = null;
             _seen = 0;
             _waiting = false;
             _failed = false;
@@ -347,7 +451,7 @@ internal sealed class LocalUnits
         public void Seen(UnitKind offer)
         {
             _seen++;
-            _waiting |= offer is UnitKind.Pending or UnitKind.Known or UnitKind.Grouped;
+            _waiting |= offer is UnitKind.Pending or UnitKind.Known or UnitKind.Grouped or UnitKind.Open;
             _failed |= offer == UnitKind.Failed;
             _plain |= offer == UnitKind.Plain;
             _constant |= offer == UnitKind.Constant;

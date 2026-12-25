@@ -120,6 +120,23 @@ internal sealed class MemberState(
         }
     }
 
+    /// <summary>Arithmetic in place on a number that was read leaves a number without a unit.</summary>
+    public void MarkPlain(IOperation target)
+    {
+        switch (OperationTree.Behind(WriteRules.Container(target) ?? target))
+        {
+            case ILocalReferenceOperation local:
+                Locals.MarkPlain(local.Local, []);
+                break;
+            case IParameterReferenceOperation parameter:
+                Locals.MarkPlain(parameter.Parameter, []);
+                break;
+            case IFieldReferenceOperation field when OperationTree.TupleElement(field) is { } element:
+                Locals.MarkPlain(element.Local, element.Path);
+                break;
+        }
+    }
+
     /// <summary>What is computed in place, as by <c>+=</c> or <c>++</c>, stays in no range.</summary>
     public void DropRange(IOperation target)
     {

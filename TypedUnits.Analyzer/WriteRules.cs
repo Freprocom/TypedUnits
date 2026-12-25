@@ -56,13 +56,31 @@ internal sealed class WriteRules(MemberState member)
             case BinaryOperatorKind.Add:
             case BinaryOperatorKind.Subtract:
             case BinaryOperatorKind.Remainder:
-                Offer(assignment.Target, value.Value.WithoutRange());
+                // A sum in which nothing has a unit is arithmetic on what was read, which gives a plain number.
+                var summed = !target.Value.IsKnown && !value.Value.IsKnown;
+                if (summed && (target.Value.IsOpen || value.Value.IsOpen))
+                {
+                    member.MarkPlain(assignment.Target);
+                }
+
+                Offer(assignment.Target, summed && value.Value.IsOpen ? UnitValue.Constant : value.Value.WithoutRange());
                 return member.Checks.Unify([target, value], assignment.Value);
             case BinaryOperatorKind.Multiply:
             case BinaryOperatorKind.Divide:
+                // A literal scales a number that was read; anything else makes a plain number of it.
+                if (target.Value.IsOpen && value.Value.Kind != UnitKind.Constant)
+                {
+                    member.MarkPlain(assignment.Target);
+                }
+
                 return Scale(target, value).WithoutRange();
             default:
-                return target.Value.WithoutRange();
+                if (target.Value.IsOpen)
+                {
+                    member.MarkPlain(assignment.Target);
+                }
+
+                return target.Value.Closed().WithoutRange();
         }
     }
 
@@ -252,7 +270,9 @@ internal sealed class WriteRules(MemberState member)
         if (OperationTree.WithoutConversions(counter) is ILocalReferenceOperation reference && counters.Contains(reference.Local))
         {
             // A counter runs up or down to its limit, so it isn't in the limit's range.
-            member.Locals.Offer(reference.Local, member.ValueOf(limit).WithoutRange());
+            // It isn't a number that was read, whatever its limit is.
+            var counted = member.ValueOf(limit);
+            member.Locals.Offer(reference.Local, counted.IsOpen ? UnitValue.Plain : counted.WithoutRange());
         }
     }
 
@@ -369,7 +389,7 @@ internal sealed class WriteRules(MemberState member)
 
         if (!value.Value.IsKnown)
         {
-            return target.Value;
+            return value.Value.Kind == UnitKind.Constant ? target.Value : target.Value.Closed();
         }
 
         if (target.Value.IsKnown)
