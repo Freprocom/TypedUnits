@@ -258,20 +258,24 @@ internal sealed class UnitChecks(
                 .ToArray();
 
             // With one number for each unit, the two are named in the same order.
-            var paired = units.Length == names.Length && units.All(unit => unit.Numbers.Length == 1);
-            var numbers = names.Length == 1 ? names[0] + " has no unit of its own and goes"
+            var alone = names.All(name => name == names[0]);
+            var paired = units.Length == names.Length && units.Sum(unit => unit.Numbers.Length) == units.Length;
+            var numbers = alone ? names[0] + " has no unit of its own and goes"
                 : paired ? Listed(names) + " have no unit of their own and go"
                 : "Numbers without a unit of their own go";
-            var places = paired || names.Length == 1
+            var places = paired || alone
                 ? Listed(units.Select(unit => unit.Name).ToArray())
                 : Listed(units.Select(unit => unit.Name + " (" + Listed(unit.Numbers) + ")").ToArray());
             Report(Diagnostics.OpenUnits, passed[0].At, passed.SelectMany(one => one.Unit.Origins), numbers, places);
         }
     }
 
-    private static string Listed(string[] items) => items.Length == 1
-        ? items[0]
-        : string.Join(", ", items.Take(items.Length - 1)) + " and " + items[items.Length - 1];
+    private static string Listed(string[] items)
+    {
+        var last = items[items.Length - 1];
+        var before = string.Join(", ", items.Take(items.Length - 1));
+        return before.Length > 0 ? before + " and " + last : last;
+    }
 
     /// <summary>
     /// Reports a number that was read as a floating one and gets into an exact unit in a type that isn't floating: a
