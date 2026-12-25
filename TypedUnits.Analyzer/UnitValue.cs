@@ -80,6 +80,18 @@ internal sealed class UnitValue
     /// <summary>The exact unit class it was declared by, if it was declared by one.</summary>
     public Origin? Exact { get; private set; }
 
+    /// <summary>
+    /// The value with no more than this many levels beside and inside it. A group with others beside it is on the level
+    /// of the value itself.
+    /// </summary>
+    public UnitValue Cut(int levels) =>
+        levels == 0 ? (Main.Kind == UnitKind.Grouped ? Plain : Main)
+        : Under is { } under ? Rebuilt(
+            under.Cut(under.Kind == UnitKind.Grouped && !under.IsLayered ? levels : levels - 1),
+            Beside.ToImmutableSortedDictionary(one => one.Key, one => one.Value.Cut(levels - 1)))
+        : Kind == UnitKind.Grouped ? Changed(Parts.Select(part => (part.Key, part.Value.Cut(levels - 1))))
+        : this;
+
     /// <summary>The same value with this range. Only a known value has one.</summary>
     public UnitValue WithRange(UnitRange? range) =>
         Under is { } under ? Rebuilt(under.WithRange(range), Beside)

@@ -227,6 +227,38 @@ internal static class TypeParameters
     }
 
     /// <summary>
+    /// The value as a place of this type keeps it: with no more levels beside and inside it than the type has, so that
+    /// what is written from itself doesn't grow from pass to pass.
+    /// </summary>
+    public static UnitValue Fit(UnitValue value, ITypeSymbol type) =>
+        value.IsLayered || value.Kind == UnitKind.Grouped
+            ? value.Cut(Levels(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)))
+            : value;
+
+    /// <summary>
+    /// How many levels of types a type has above its numbers. A type that says nothing about its parts, such as
+    /// <c>object</c>, has one. A type that holds itself is counted once on the way down.
+    /// </summary>
+    private static int Levels(ITypeSymbol type, HashSet<ITypeSymbol> above)
+    {
+        var bare = Numbers.WithoutNullable(type);
+        if (Numbers.IsNumber(bare) || !above.Add(bare))
+        {
+            return 0;
+        }
+
+        IEnumerable<ITypeSymbol> held = bare switch
+        {
+            INamedTypeSymbol { IsAnonymousType: true } anonymous => anonymous.GetMembers().OfType<IPropertySymbol>().Select(property => property.Type),
+            INamedTypeSymbol { TypeArguments.IsEmpty: false } generic => generic.TypeArguments,
+            _ => ElementOf(bare) is { } listed ? [listed] : [],
+        };
+        var levels = 1 + held.Select(part => Levels(part, above)).DefaultIfEmpty(0).Max();
+        above.Remove(bare);
+        return levels;
+    }
+
+    /// <summary>
     /// What is read of a value where nothing is said about what is read: of a constant or of a reported mix more of the
     /// same, otherwise a number without a unit.
     /// </summary>

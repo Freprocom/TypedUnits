@@ -125,7 +125,7 @@ internal sealed class LocalUnits
             return;
         }
 
-        value = value.Storable();
+        value = Stored(local, value);
         local.SawPlain(value, At);
         if (local.Value.CarriesUnits)
         {
@@ -360,7 +360,7 @@ internal sealed class LocalUnits
             return;
         }
 
-        value = value.Storable();
+        value = Stored(local, value);
         if (!_counted)
         {
             local.Writes++;
@@ -394,6 +394,12 @@ internal sealed class LocalUnits
         var kept = local.Unranged ? value.WithoutRange() : value;
         return local.StaysConstant ? kept : kept.Held();
     }
+
+    /// <summary>
+    /// What a write gives a local: no deeper than its type, so that a local that is written from itself can't grow with
+    /// every pass. A unit that a slot has is never replaced, so then the passes end.
+    /// </summary>
+    private static UnitValue Stored(Local local, UnitValue value) => TypeParameters.Fit(value, local.Type).Storable();
 
     private void Set(Local local, UnitValue value)
     {
