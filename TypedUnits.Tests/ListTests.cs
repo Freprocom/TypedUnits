@@ -649,6 +649,25 @@ public sealed class ListTests
         }
     }
 
+    [Fact]
+    public async Task ARefusedListThatStaysMixedIsReportedOnce()
+    {
+        var all = await Analysis.DiagnoseAsync(Units + """
+            class C
+            {
+                static void Three([Price] decimal price, [Size] decimal size, [Price] decimal more) { }
+
+                void M(string a)
+                {
+                    var price = Read.Value(a);
+                    Three(price, Read.Value(a), Read.Value(a));
+                }
+            }
+            """);
+
+        Assert.Equal("TU0011", Assert.Single(all).Id);
+    }
+
     [Theory]
     [InlineData(
         "Take(price, size)",
