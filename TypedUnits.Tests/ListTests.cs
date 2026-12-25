@@ -237,6 +237,44 @@ public sealed class ListTests
         """);
 
     [Fact]
+    public Task ArgumentsPassedByReference() => CheckAsync("""
+        class C
+        {
+            static void Take([Price] ref decimal price, [Size] ref decimal size) { }
+
+            void Unsaid(string a, string b)
+            {
+                var price = Read.Value(a);
+                var size = Read.Value(b);
+                Take(ref price, ref size); // TU0011
+            }
+
+            void Exchanged(string a, string b)
+            {
+                var price = Read.Value(a);
+                var size = Read.Value(b);
+                Take(ref size, ref price); // TU0011
+            }
+
+            void Said(string a, string b)
+            {
+                var price = Read.Value(a).As<Price>();
+                var size = Read.Value(b);
+                Take(ref price, ref size);
+            }
+
+            void SaidAndExchanged(string a, string b)
+            {
+                var price = Read.Value(a).As<Price>();
+                var size = Read.Value(b);
+                Take(
+                    ref size,
+                    ref price); // TU0001
+            }
+        }
+        """);
+
+    [Fact]
     public Task PlacesOfOneUnit() => CheckAsync("""
         sealed class Cost : Per<Price, Size>;
 

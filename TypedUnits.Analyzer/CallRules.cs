@@ -288,9 +288,17 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     private void WriteBack(IArgumentOperation argument, Operand parameter)
     {
         var target = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
-        member.Offer(target, parameter.Value);
-
         var held = member.OperandOf(argument.Value);
+
+        // A number without a unit yet that goes in by reference meets the parameter as any argument does, so the
+        // parameter isn't written into its local.
+        if (held.Value.IsOpen && argument.Parameter?.RefKind == RefKind.Ref && !parameter.Value.IsOpen)
+        {
+            member.Checks.Require(held, parameter, argument.Value);
+            return;
+        }
+
+        member.Offer(target, parameter.Value);
 
         // A ref parameter is read as well as written, so a unit on either side asks the other for it.
         if (held.Value.IsKnown && parameter.Value.IsDeclaredPlain && argument.Parameter?.RefKind == RefKind.Ref)
