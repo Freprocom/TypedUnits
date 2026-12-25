@@ -9,6 +9,5 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <Deterministic>true</Deterministic>
     <Version>0.1.0</Version>
-    <PackageId Condition="'$(MSBuildProjectName)' == 'TypedUnits'">TypedUnits</PackageId>
   </PropertyGroup>
 </Project>

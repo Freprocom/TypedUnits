@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Freprocom.TypedUnits/Freprocom.TypedUnits.csproj" />
+  <Project Path="Freprocom.TypedUnits.Analyzer/Freprocom.TypedUnits.Analyzer.csproj" />
+  <Project Path="Freprocom.TypedUnits.Tests/Freprocom.TypedUnits.Tests.csproj" />
+</Solution>
