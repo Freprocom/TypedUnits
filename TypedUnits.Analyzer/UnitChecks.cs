@@ -195,7 +195,9 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
                 continue;
             }
 
-            foreach (var part in Given(OperationTree.WithoutConversions(operation)))
+            // A conversion to a nullable type isn't a constant itself, so what it converts is looked at.
+            var converted = OperationTree.WithoutConversions(operation);
+            foreach (var part in converted == operation ? Given(operation) : [converted])
             {
                 pending.Push(part);
             }
