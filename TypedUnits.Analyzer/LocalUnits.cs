@@ -299,7 +299,7 @@ internal sealed class LocalUnits
         // With a plain number of the user's in it, it isn't a number that was read.
         return !local.Value.IsOpenNumber ? local.Value
             : local.IsPlain ? local.Value.WithMain(_ => UnitValue.Plain)
-            : local.Value.WithMain(main => main.From(local));
+            : local.AsRead();
     }
 
     private Local New(ITypeSymbol type, bool staysConstant)
@@ -413,6 +413,23 @@ internal sealed class LocalUnits
         public Dictionary<string, Local> Elements { get; } = [];
 
         public UnitValue Value { get; set; } = value;
+
+        private (UnitValue Value, UnitValue Read)? _read;
+
+        /// <summary>
+        /// The value where it is read, as a number without a unit yet that comes from this local. The same for every
+        /// read of one value, so that what is written from it finds nothing new in it the next time.
+        /// </summary>
+        public UnitValue AsRead()
+        {
+            if (_read is not var (of, read) || !ReferenceEquals(of, Value))
+            {
+                read = Value.WithMain(main => main.From(this));
+                _read = (Value, read);
+            }
+
+            return read;
+        }
 
         /// <summary>Whether something is computed in place, so no range holds.</summary>
         public bool Unranged { get; set; }

@@ -69,7 +69,7 @@ internal sealed class UnitValue
     public bool IsFromOpen => ReferenceEquals(this, Computed);
 
     /// <summary>The locals that a number without a unit yet comes from. They take the unit that it takes.</summary>
-    public ImmutableArray<LocalUnits.Local> Sources { get; private set; } = ImmutableArray<LocalUnits.Local>.Empty;
+    public ImmutableHashSet<LocalUnits.Local> Sources { get; private set; } = ImmutableHashSet<LocalUnits.Local>.Empty;
 
     /// <summary>The floating type that a number without a unit was read as, or has been since. It isn't exact.</summary>
     public ITypeSymbol? ReadAs { get; private set; }
@@ -155,10 +155,32 @@ internal sealed class UnitValue
         Under is { } under ? Rebuilt(change(under), Beside) : change(this);
 
     /// <summary>A number without a unit yet that also comes from these locals, or this one where they are among its own.</summary>
-    public UnitValue From(params IEnumerable<LocalUnits.Local> locals)
+    public UnitValue From(LocalUnits.Local local) => WithSources(Sources.Add(local));
+
+    public UnitValue From(ImmutableHashSet<LocalUnits.Local> locals) => WithSources(Union(Sources, locals));
+
+    private UnitValue WithSources(ImmutableHashSet<LocalUnits.Local> sources) =>
+        ReferenceEquals(sources, Sources) ? this : new UnitValue(Kind, Unit, Origins) { Sources = sources, ReadAs = ReadAs };
+
+    /// <summary>
+    /// Both sets, the first itself where the second adds nothing to it. The smaller goes into the larger, which shares
+    /// its structure with the result, so that a chain of many locals doesn't copy its sources at every one.
+    /// </summary>
+    private static ImmutableHashSet<LocalUnits.Local> Union(
+        ImmutableHashSet<LocalUnits.Local> first, ImmutableHashSet<LocalUnits.Local> second)
     {
-        var added = locals.Except(Sources).ToImmutableArray();
-        return added.IsEmpty ? this : new UnitValue(Kind, Unit, Origins) { Sources = Sources.AddRange(added), ReadAs = ReadAs };
+        if (ReferenceEquals(first, second))
+        {
+            return first;
+        }
+
+        var (larger, smaller) = first.Count < second.Count ? (second, first) : (first, second);
+        foreach (var local in smaller)
+        {
+            larger = larger.Add(local);
+        }
+
+        return larger;
     }
 
     /// <summary>The same number where it has a unit or may take one, also one that was read as this floating type.</summary>
