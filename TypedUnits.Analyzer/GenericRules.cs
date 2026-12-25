@@ -143,12 +143,16 @@ internal sealed class GenericRules(MemberState member)
             member.DropRange(receiver);
         }
 
-        OfferLate(call, units);
-        OfferByReference(call, units);
-        OfferToContainers(call, units);
-        if (units.Values.Any(unit => unit.Kind == UnitKind.Failed))
+        // Without a type parameter that the arguments decide there is nothing to offer.
+        if (units.Count > 0)
         {
-            return UnitValue.Failed;
+            OfferLate(call, units);
+            OfferByReference(call, units);
+            OfferToContainers(call, units);
+            if (units.Values.Any(unit => unit.Kind == UnitKind.Failed))
+            {
+                return UnitValue.Failed;
+            }
         }
 
         var (original, constructed) = call.Creation is null

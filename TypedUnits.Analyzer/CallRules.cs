@@ -34,12 +34,16 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return value;
         }
 
-        member.KeepExactUse(
-            declared, parameter.OriginalDefinition.Type, parameter.Type, "parameter '" + parameter.Name + "'", argument);
-        var (unit, name) = (declared, "parameter '" + parameter.Name + "'");
-        if (unit is null && Receiver(argument) is { } receiver && OfReceiver(argument, parameter, receiver) is var (held, heldName))
+        if (declared is not null)
         {
-            (unit, name) = (held, heldName);
+            member.KeepExactUse(declared, parameter.OriginalDefinition.Type, parameter.Type, Named(parameter), argument);
+        }
+
+        var unit = declared;
+        string? heldName = null;
+        if (unit is null && Receiver(argument) is { } receiver && OfReceiver(argument, parameter, receiver) is var (held, holder))
+        {
+            (unit, heldName) = (held, holder);
         }
 
         if (parameter.RefKind is RefKind.Out or RefKind.Ref)
@@ -51,10 +55,11 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
                 return value;
             }
 
-            WriteBack(argument, Target(argument, unit ?? UnitValue.Plain, name, declared));
+            WriteBack(argument, Target(argument, unit ?? UnitValue.Plain, heldName ?? Named(parameter), declared));
         }
         else if (unit is not null && argument.ArgumentKind != ArgumentKind.DefaultValue)
         {
+            var name = heldName ?? Named(parameter);
             foreach (var passed in Passed(argument))
             {
                 member.Checks.Require(member.OperandOf(passed), Target(argument, unit, name, declared), passed);
@@ -64,6 +69,9 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         return value;
     }
 
+    /// <summary>How a message names a parameter.</summary>
+    private static string Named(IParameterSymbol parameter) => "parameter '" + parameter.Name + "'";
+
     /// <summary>
     /// What a parameter whose type is made of the receiver's type parameters takes, and what a message calls that. What
     /// is passed goes into the receiver. Null for other parameters.
@@ -72,9 +80,9 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     {
         var type = parameter.ContainingType;
         var definition = type.OriginalDefinition;
-        var own = TypeParameters.Among(TypeParameters.Arguments(definition, type));
+        var arguments = TypeParameters.Arguments(definition, type);
         var declared = parameter.OriginalDefinition.Type;
-        if (!TypeParameters.Mentions(declared, parameter.Type, own))
+        if (arguments.Count == 0 || !TypeParameters.Mentions(declared, parameter.Type, TypeParameters.Among(arguments)))
         {
             return null;
         }
@@ -141,8 +149,12 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         var declared = member.Declared.OfReturn(method);
-        member.KeepExactUse(
-            declared, method.OriginalDefinition.ReturnType, method.ReturnType, "return value of '" + method.Name + "'", invocation);
+        if (declared is not null)
+        {
+            member.KeepExactUse(
+                declared, method.OriginalDefinition.ReturnType, method.ReturnType, "return value of '" + method.Name + "'", invocation);
+        }
+
         return member.Declared.ReturnsOpen(method) ? UnitValue.Open.Through(method.ReturnType) : declared ?? generic ?? UnitValue.Plain;
     }
 

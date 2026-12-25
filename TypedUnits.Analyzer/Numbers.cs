@@ -45,6 +45,16 @@ internal static class Numbers
     /// </summary>
     public static ITypeSymbol? Floating(ITypeSymbol type)
     {
+        if (IsFloating(type))
+        {
+            return type;
+        }
+
+        if (!DescribesAny(type))
+        {
+            return null;
+        }
+
         var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         var pending = new Stack<ITypeSymbol>();
         pending.Push(type);
@@ -76,6 +86,16 @@ internal static class Numbers
     /// </summary>
     public static INamedTypeSymbol? TupleIn(ITypeSymbol type)
     {
+        if (type is INamedTypeSymbol { IsTupleType: true } whole)
+        {
+            return whole;
+        }
+
+        if (!DescribesAny(type))
+        {
+            return null;
+        }
+
         var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         ITypeSymbol? part = type;
         while (part is not null && seen.Add(part))
@@ -91,6 +111,11 @@ internal static class Numbers
         return null;
     }
 
+    /// <summary>Whether <see cref="Described"/> gives a type, said without making a list of them.</summary>
+    private static bool DescribesAny(ITypeSymbol type) =>
+        type is INamedTypeSymbol { IsTupleType: true } tuple ? !tuple.TupleElements.IsEmpty
+        : type is not INamedTypeSymbol { TypeKind: TypeKind.Delegate } && DescribedOne(type) is not null;
+
     private static IEnumerable<ITypeSymbol> Described(ITypeSymbol type)
     {
         if (type is INamedTypeSymbol { IsTupleType: true } tuple)
@@ -103,30 +128,83 @@ internal static class Numbers
             return [];
         }
 
-        var last = type is INamedTypeSymbol named ? named.TypeArguments.LastOrDefault(CanHold) : null;
-        var described = last ?? TypeParameters.ElementOf(type);
+        var described = DescribedOne(type);
         return described is null ? [] : [described];
+    }
+
+    /// <summary>The one type that a type other than a tuple or a delegate is described by.</summary>
+    private static ITypeSymbol? DescribedOne(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol named)
+        {
+            for (var i = named.TypeArguments.Length - 1; i >= 0; i--)
+            {
+                if (CanHold(named.TypeArguments[i]))
+                {
+                    return named.TypeArguments[i];
+                }
+            }
+        }
+
+        return TypeParameters.ElementOf(type);
     }
 
     private static bool Any(ITypeSymbol type, Func<ITypeSymbol, bool> wanted, Func<ITypeSymbol, bool> entered)
     {
+        if (wanted(type))
+        {
+            return true;
+        }
+
+        if (!entered(type) || !HasParts(type))
+        {
+            return false;
+        }
+
         var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         var pending = new Stack<ITypeSymbol>();
         pending.Push(type);
         while (pending.Count > 0)
         {
             var part = pending.Pop();
-            if (wanted(part))
+            if (!seen.Add(part))
             {
-                return true;
+                continue;
             }
 
-            if (entered(part) && seen.Add(part))
+            foreach (var inner in Parts(part))
             {
-                foreach (var inner in Parts(part))
+                if (wanted(inner))
+                {
+                    return true;
+                }
+
+                if (entered(inner) && HasParts(inner))
                 {
                     pending.Push(inner);
                 }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether <see cref="Parts"/> gives a type, said without making a list of them.</summary>
+    private static bool HasParts(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol => true,
+        INamedTypeSymbol { IsAnonymousType: true } => true,
+        INamedTypeSymbol named => !named.TypeArguments.IsEmpty || Lists(named),
+        _ => false,
+    };
+
+    private static bool Lists(INamedTypeSymbol type)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+            {
+                return true;
             }
         }
 

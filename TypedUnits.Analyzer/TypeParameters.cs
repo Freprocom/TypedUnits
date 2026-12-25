@@ -32,7 +32,12 @@ internal static class TypeParameters
                     (original, constructed) = (listed, element);
                     break;
                 case (INamedTypeSymbol { TypeKind: not TypeKind.Delegate } named, INamedTypeSymbol used):
-                    var last = used.TypeArguments.ToList().FindLastIndex(Numbers.CanHold);
+                    var last = used.TypeArguments.Length - 1;
+                    while (last >= 0 && !Numbers.CanHold(used.TypeArguments[last]))
+                    {
+                        last--;
+                    }
+
                     if (last < 0)
                     {
                         return null;
@@ -57,27 +62,65 @@ internal static class TypeParameters
             (INamedTypeSymbol named, INamedTypeSymbol { IsGenericType: true, TypeArguments.IsEmpty: true } made)
                 when ElementOf(named) is { } listed && ElementOf(made) is { } element && Numbers.CanHold(element) =>
                 [(listed, element)],
-            (INamedTypeSymbol { TypeKind: not TypeKind.Delegate } named, INamedTypeSymbol made) => named.TypeArguments
-                .Zip(made.TypeArguments, (first, second) => (Original: first, Used: second))
-                .Where(argument => Numbers.CanHold(argument.Used))
-                .ToArray(),
+            (INamedTypeSymbol { TypeKind: not TypeKind.Delegate } named, INamedTypeSymbol made) => HoldingNumbers(named, made),
             _ => [],
         };
+
+    private static List<(ITypeSymbol Original, ITypeSymbol Used)> HoldingNumbers(INamedTypeSymbol named, INamedTypeSymbol made)
+    {
+        if (made.TypeArguments.IsEmpty)
+        {
+            return [];
+        }
+
+        var holding = new List<(ITypeSymbol Original, ITypeSymbol Used)>();
+        for (var i = 0; i < made.TypeArguments.Length; i++)
+        {
+            if (Numbers.CanHold(made.TypeArguments[i]))
+            {
+                holding.Add((named.TypeArguments[i], made.TypeArguments[i]));
+            }
+        }
+
+        return holding;
+    }
 
     /// <summary>Whether a type parameter is one of those that stand for these arguments.</summary>
     public static Func<ITypeParameterSymbol, bool> Among(IReadOnlyList<(ITypeSymbol Original, ITypeSymbol Used)> arguments) =>
         parameter => arguments.Any(argument => SymbolEqualityComparer.Default.Equals(argument.Original, parameter));
 
     /// <summary>Whether one of these type parameters stands somewhere for numbers of a type.</summary>
-    public static bool Mentions(ITypeSymbol original, ITypeSymbol used, Func<ITypeParameterSymbol, bool> wanted) =>
-        (original, used) switch
+    public static bool Mentions(ITypeSymbol original, ITypeSymbol used, Func<ITypeParameterSymbol, bool> wanted)
+    {
+        if (original is ITypeParameterSymbol parameter)
         {
-            (ITypeParameterSymbol parameter, _) => Numbers.CanHold(used) && wanted(parameter),
-            (INamedTypeSymbol { IsTupleType: true } tuple, INamedTypeSymbol { IsTupleType: true } made) => tuple.TupleElements
-                .Zip(made.TupleElements, (first, second) => Mentions(first.Type, second.Type, wanted))
-                .Any(found => found),
-            _ => Arguments(original, used).Any(argument => Mentions(argument.Original, argument.Used, wanted)),
-        };
+            return Numbers.CanHold(used) && wanted(parameter);
+        }
+
+        if (original is INamedTypeSymbol { IsTupleType: true } tuple && used is INamedTypeSymbol { IsTupleType: true } tupled)
+        {
+            for (var i = 0; i < tuple.TupleElements.Length; i++)
+            {
+                if (Mentions(tuple.TupleElements[i].Type, tupled.TupleElements[i].Type, wanted))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        var arguments = Arguments(original, used);
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            if (Mentions(arguments[i].Original, arguments[i].Used, wanted))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The value of a type, from the values of its type parameters. Null where <paramref name="of"/> says nothing about
@@ -100,7 +143,13 @@ internal static class TypeParameters
                 : UnitValue.Group(elements.Select((element, i) => (ElementUnits.Name(i), element ?? UnitValue.Plain)).ToArray());
         }
 
-        var values = Arguments(original, used).Select(argument => Build(argument.Original, argument.Used, of)).ToArray();
+        var arguments = Arguments(original, used);
+        if (arguments.Count == 0)
+        {
+            return null;
+        }
+
+        var values = arguments.Select(argument => Build(argument.Original, argument.Used, of)).ToArray();
         if (values.All(value => value is null))
         {
             return null;
@@ -216,12 +265,25 @@ internal static class TypeParameters
     public static ITypeSymbol? ElementOf(ITypeSymbol type) => type switch
     {
         IArrayTypeSymbol array => array.ElementType,
-        INamedTypeSymbol named => named.AllInterfaces.Append(named)
-            .Where(listing => listing.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
-            .Select(listing => listing.TypeArguments.First())
-            .FirstOrDefault(),
+        INamedTypeSymbol named => ListedBy(named),
         _ => null,
     };
+
+    private static ITypeSymbol? ListedBy(INamedTypeSymbol type)
+    {
+        foreach (var listing in type.AllInterfaces)
+        {
+            if (IsEnumerableOf(listing))
+            {
+                return listing.TypeArguments[0];
+            }
+        }
+
+        return IsEnumerableOf(type) ? type.TypeArguments[0] : null;
+    }
+
+    private static bool IsEnumerableOf(INamedTypeSymbol type) =>
+        type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T;
 
     /// <summary>The type parameter of a generic type that stands for its numbers.</summary>
     public static ITypeParameterSymbol? Described(INamedTypeSymbol type) => Described(type.OriginalDefinition, type);

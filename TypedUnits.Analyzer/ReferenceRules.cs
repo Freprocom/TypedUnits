@@ -9,8 +9,11 @@ internal sealed class ReferenceRules(MemberState member)
     public UnitValue Field(IFieldReferenceOperation reference)
     {
         var field = reference.Field;
-        member.KeepExactUse(
-            member.Declared.Of(field), field.OriginalDefinition.Type, field.Type, "field '" + Qualified(field) + "'", reference);
+        if (member.Declared.Of(field) is { } declared)
+        {
+            member.KeepExactUse(declared, field.OriginalDefinition.Type, field.Type, "field '" + Qualified(field) + "'", reference);
+        }
+
         return ValueOf(reference);
     }
 
@@ -43,8 +46,8 @@ internal sealed class ReferenceRules(MemberState member)
     private UnitValue OfObject(IOperation? instance, ITypeSymbol originalType, ITypeSymbol type, INamedTypeSymbol containingType)
     {
         var definition = containingType.OriginalDefinition;
-        var own = TypeParameters.Among(TypeParameters.Arguments(definition, containingType));
-        if (instance is null || !TypeParameters.Mentions(originalType, type, own))
+        if (instance is null || TypeParameters.Arguments(definition, containingType) is not { Count: > 0 } arguments
+            || !TypeParameters.Mentions(originalType, type, TypeParameters.Among(arguments)))
         {
             return UnitValue.Plain;
         }
@@ -63,8 +66,12 @@ internal sealed class ReferenceRules(MemberState member)
         }
 
         var declared = member.Declared.Of(property);
-        member.KeepExactUse(
-            declared, property.OriginalDefinition.Type, property.Type, "property '" + Qualified(property) + "'", reference);
+        if (declared is not null)
+        {
+            member.KeepExactUse(
+                declared, property.OriginalDefinition.Type, property.Type, "property '" + Qualified(property) + "'", reference);
+        }
+
         if (member.Declared.ReadsOpen(property) && !IsWritten(reference))
         {
             return UnitValue.Open.Through(property.Type);
