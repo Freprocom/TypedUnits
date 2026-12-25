@@ -52,16 +52,22 @@ internal sealed class UnitSymbols
         {
             // It gives none as well where more than one reference has the type.
             var all = compilation.GetTypesByMetadataName(name);
-            if (all.Length > 1)
+            var first = all.FirstOrDefault();
+            if (all.Any(type => !SymbolEqualityComparer.Default.Equals(type, first)))
             {
                 twice = all.Select(type => type.ContainingAssembly.Name).OrderBy(assembly => assembly, StringComparer.Ordinal).ToImmutableArray();
                 return null;
             }
 
-            unit = all.FirstOrDefault();
+            unit = first;
         }
 
-        return unit is null ? null : new UnitSymbols(compilation, unit);
+        if (unit is null)
+        {
+            return null;
+        }
+
+        return new UnitSymbols(compilation, unit);
     }
 
     public bool IsUnit(INamedTypeSymbol? type)
