@@ -128,12 +128,6 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             return UnitValue.Open.Through(method.ReturnType);
         }
 
-        // What is read through a parameter is given there, not by a type parameter.
-        if (method.Parameters.Any(parameter => ReadingCalls.Writes(method, parameter)))
-        {
-            return UnitValue.Plain;
-        }
-
         if (method.Parameters.Any(parameter => parameter.RefKind != RefKind.Out && IsSameParameter(parameter)))
         {
             return SameUnit(invocation);
@@ -405,14 +399,6 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var numbers = invocation.Arguments
             .Where(argument => argument.Parameter is { } parameter && Numbers.IsNumber(parameter.Type))
             .ToArray();
-        if (invocation.TargetMethod.Name == "Add")
-        {
-            foreach (var argument in numbers.Where(argument => numbers.All(one => !member.ValueOf(one.Value).IsKnown)))
-            {
-                member.MarkPlain(argument.Value);
-            }
-        }
-
         foreach (var target in numbers.Where(argument => argument.Parameter?.RefKind == RefKind.Ref))
         {
             // What is declared Plain takes no unit from the others.
@@ -434,6 +420,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             if (invocation.TargetMethod.Name == "Add")
             {
                 member.DropRange(target.Value);
+                member.MarkPlain(target.Value);
             }
         }
 

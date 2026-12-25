@@ -38,6 +38,12 @@ public sealed class ReadTests
                 cents = Convert.ToInt32(s, 16);
             }
 
+            void Out(JsonValue value)
+            {
+                value.TryGetValue<decimal>(out var got);
+                fee = got;
+            }
+
             async Task Json(JsonElement element, JsonNode node, JsonValue value, Stream stream)
             {
                 fee = element.GetDecimal();
@@ -64,8 +70,10 @@ public sealed class ReadTests
                 reader.TryGetInt32(out cents);
             }
 
-            async Task Rows(IDataRecord record, DbDataReader rows, IDataReader data)
+            async Task Rows(IDataRecord record, DbDataReader rows, IDataReader data, DataTableReader table)
             {
+                // A reader of a provider overrides the methods of DbDataReader.
+                fee = table.GetDecimal(0);
                 fee = record.GetDecimal(0);
                 cents = record.GetInt32(1);
                 rate = data.GetDouble(2);
@@ -119,6 +127,8 @@ public sealed class ReadTests
                 fee = Mine.Parse(s); // TU0002
                 fee = Convert.ToDecimal(flag); // TU0002
                 fee = Convert.ToDecimal(rows); // TU0001
+                var listed = System.Text.Json.JsonSerializer.Deserialize<List<decimal>>(s) ?? [];
+                fee = listed[0]; // TU0002
             }
         }
         """);

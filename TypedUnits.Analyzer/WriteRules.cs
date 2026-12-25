@@ -389,7 +389,7 @@ internal sealed class WriteRules(MemberState member)
 
         if (!value.Value.IsKnown)
         {
-            return value.Value.Kind == UnitKind.Constant ? target.Value : target.Value.Closed();
+            return target.Value;
         }
 
         if (target.Value.IsKnown)

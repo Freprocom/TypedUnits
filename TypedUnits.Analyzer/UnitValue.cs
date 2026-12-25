@@ -209,8 +209,6 @@ internal sealed class UnitValue
 
         return new UnitValue(main.Kind, main.Unit, main.Origins)
         {
-            Sources = main.Sources,
-            ReadAs = main.ReadAs,
             Range = main.Range,
             Exact = main.Exact,
             Parts = main.Parts,
@@ -361,7 +359,7 @@ internal sealed class UnitValue
     {
         if (!IsKnown)
         {
-            return Closed();
+            return this;
         }
 
         var root = Unit.Root(degree);

@@ -101,7 +101,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
             var plain = operands.Where(operand => operand.Value.Kind == UnitKind.Plain).Select(operand => operand.Value).ToArray();
 
             // A sum of numbers that were read is computed from them; a choice with a plain number of the user's is that.
-            if (!choosing && (open.Length > 0 || plain.Any(value => value.IsFromOpen)))
+            if (!choosing && open.Length > 0)
             {
                 return UnitValue.Computed;
             }

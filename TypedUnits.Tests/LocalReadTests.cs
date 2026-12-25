@@ -261,6 +261,39 @@ public sealed class LocalReadTests
         """);
 
     [Fact]
+    public Task ArithmeticWrittenBackAfterTheUnitKeepsIt() => Analysis.CheckAsync("""
+        sealed class Usd : Unit;
+
+        class C
+        {
+            [Usd] decimal fee;
+
+            void M(string s, decimal own, bool flag)
+            {
+                var summed = decimal.Parse(s);
+                fee = summed;
+                summed = summed + 1;
+
+                var chosen = decimal.Parse(s);
+                fee = chosen;
+                chosen = flag ? chosen + 1 : chosen;
+
+                var scaled = decimal.Parse(s);
+                fee = scaled;
+                scaled = scaled * scaled * own; // TU0001
+
+                var offset = decimal.Parse(s);
+                fee = offset;
+                offset = offset * offset + 1; // TU0001
+
+                var early = decimal.Parse(s);
+                early = early + 1;
+                fee = early; // TU0002
+            }
+        }
+        """);
+
+    [Fact]
     public Task WithANumberOfTheUsersOwnItIsNotOpen() => Analysis.CheckAsync("""
         using System.Threading;
 
@@ -322,6 +355,15 @@ public sealed class LocalReadTests
                 var list = new[] { int.Parse(s) };
                 list[0] += 1;
                 cents = list[0]; // TU0002
+            }
+
+            void Keys(string s)
+            {
+                var levels = new Dictionary<decimal, decimal> { [decimal.Parse(s)] = fees[0] };
+                foreach (var key in levels.Keys)
+                {
+                    fee = key; // TU0002
+                }
             }
 
             void Grouped(string s)
@@ -470,7 +512,19 @@ public sealed class LocalReadTests
         class C
         {
             [Usd] decimal fee;
+            [Eur] decimal tax;
+
             static void Take([Count<Row>] decimal row) { }
+
+            // The sum has the unit of what was added to it, and doesn't give its own to that.
+            void SumAndOne(string s)
+            {
+                var total = 0m;
+                var one = decimal.Parse(s);
+                total += one;
+                fee = total; // TU0001
+                tax = one;
+            }
 
             void Sum(string[] texts)
             {
