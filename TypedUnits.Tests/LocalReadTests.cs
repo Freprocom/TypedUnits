@@ -261,6 +261,51 @@ public sealed class LocalReadTests
         """);
 
     [Fact]
+    public Task AConstantInALocalIsHeldAgainstTheRangeItTakes() => Analysis.CheckAsync("""
+        [InRange(0, 100)] sealed class Percent : Unit;
+
+        class C
+        {
+            [Percent] decimal share;
+
+            void Written(string s)
+            {
+                var read = decimal.Parse(s);
+                read = 200; // TU0006
+                share = read;
+            }
+
+            void Compared(string s)
+            {
+                var read = decimal.Parse(s);
+                if (read > 200) // TU0006
+                {
+                    read = 100;
+                }
+
+                share = read;
+            }
+
+            void Matched(string s)
+            {
+                var read = decimal.Parse(s);
+                share = read;
+                if (read is > 200) // TU0006
+                {
+                }
+            }
+
+            void Summed(string s)
+            {
+                var total = decimal.Parse(s);
+                total += 200;
+                total = 200;
+                share = total;
+            }
+        }
+        """);
+
+    [Fact]
     public Task ArithmeticWrittenBackAfterTheUnitKeepsIt() => Analysis.CheckAsync("""
         sealed class Usd : Unit;
 

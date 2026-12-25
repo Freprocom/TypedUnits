@@ -220,7 +220,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
     {
         if (value.IsOpen && unit.IsKnown && !unit.GivesNone)
         {
-            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithExact(unit.Exact).WithReadAs(value.ReadAs);
+            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithRange(unit.Range).WithExact(unit.Exact).WithReadAs(value.ReadAs);
             foreach (var source in value.Sources)
             {
                 source.Want(taken, at.Syntax.SpanStart);
