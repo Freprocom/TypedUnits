@@ -6,11 +6,16 @@
     <Description>Units of measure for C#, checked when you build.</Description>
     <Authors>Freprocom</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/Freprocom/TypedUnits</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Freprocom/TypedUnits</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))=/_/</PathMap>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Freprocom.TypedUnits.Analyzer/Freprocom.TypedUnits.Analyzer.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <None Include="../Freprocom.TypedUnits.Analyzer/bin/$(Configuration)/netstandard2.0/Freprocom.TypedUnits.Analyzer.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <None Include="../LICENSE" Pack="true" PackagePath="" Visible="false" />
+    <None Include="../README.md" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
 </Project>
