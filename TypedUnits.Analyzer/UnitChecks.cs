@@ -66,7 +66,9 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
             return UnitValue.Layered(last, operands.SelectMany(operand => operand.Value.Beside.Keys).Distinct().ToImmutableSortedDictionary(
                 position => position,
                 position => Agree(
-                    operands.Where(operand => operand.Value.Slot(position) is not null).Select(operand => Beside(operand, position)).ToArray(),
+                    operands.SelectMany(operand => operand.Value.Slot(position) is { } beside
+                        ? [Beside(operand, position, beside)]
+                        : Enumerable.Empty<Operand>()).ToArray(),
                     at,
                     choosing)));
         }
@@ -119,9 +121,9 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
             var whole = Require(Main(value), Main(target), at);
             foreach (var position in target.Value.Beside.Keys)
             {
-                if (value.Value.Slot(position) is not null)
+                if (value.Value.Slot(position) is { } beside)
                 {
-                    whole &= Require(Beside(value, position), Beside(target, position), at);
+                    whole &= Require(Beside(value, position, beside), Beside(target, position, target.Value.Beside[position]), at);
                 }
             }
 
@@ -299,9 +301,9 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
 
     private static Operand Main(Operand whole) => new(whole.Value.Main, whole.Operation, whole.Name);
 
-    /// <summary>What is beside an operand's value at this position, which it has something to say about.</summary>
-    private static Operand Beside(Operand whole, int position) => new(
-        whole.Value.Slot(position)!,
+    /// <summary>What is beside an operand's value at this position, as an operand of its own.</summary>
+    private static Operand Beside(Operand whole, int position, UnitValue value) => new(
+        value,
         whole.Operation,
         "type argument " + (position + 1).ToString(CultureInfo.InvariantCulture) + " of " + whole.Name);
 

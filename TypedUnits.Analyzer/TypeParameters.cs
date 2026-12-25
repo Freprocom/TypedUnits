@@ -101,19 +101,24 @@ internal static class TypeParameters
         }
 
         var values = Arguments(original, used).Select(argument => Build(argument.Original, argument.Used, of)).ToArray();
-        // A type with one type argument of numbers is what that one is.
-        if (values.All(value => value is null) || values.Length == 1)
+        if (values.All(value => value is null))
         {
-            return values.FirstOrDefault();
+            return null;
         }
 
-        var beside = values.Take(values.Length - 1)
-            .Select((value, position) => (Position: position, Value: value))
-            .Where(one => one.Value is not null)
-            .ToImmutableSortedDictionary(one => one.Position, one => one.Value!);
+        var end = values.Length - 1;
+        var beside = ImmutableSortedDictionary.CreateBuilder<int, UnitValue>();
+        for (var position = 0; position < end; position++)
+        {
+            if (values[position] is { } value)
+            {
+                beside.Add(position, value);
+            }
+        }
 
-        // Where only what is beside it is given, the last one says nothing, as a constant does.
-        return UnitValue.Layered(values[values.Length - 1] ?? UnitValue.Constant, beside);
+        // A type with one type argument of numbers is what that one is. Where only what is beside the last one is given,
+        // that one says nothing, as a constant does.
+        return end == 0 ? values[end] : UnitValue.Layered(values[end] ?? UnitValue.Constant, beside.ToImmutable());
     }
 
     /// <summary>
@@ -148,7 +153,7 @@ internal static class TypeParameters
             else if (Arguments(declared, made) is { Count: > 0 } arguments)
             {
                 var end = arguments.Count - 1;
-                pending.Push((arguments.Count == 1 ? part : part.Main, arguments[end].Original, arguments[end].Used, last));
+                pending.Push((end == 0 ? part : part.Main, arguments[end].Original, arguments[end].Used, last));
                 for (var position = end - 1; position >= 0; position--)
                 {
                     if (part.Slot(position) is { } beside)
