@@ -344,7 +344,7 @@ internal sealed class GenericRules(MemberState member)
                     pending.Push(next);
                 }
             }
-            else if (constraint.AllInterfaces.Append((INamedTypeSymbol)constraint)
+            else if (constraint.AllInterfaces.Append<ITypeSymbol>(constraint)
                 .Any(contract => contract.TypeKind == TypeKind.Interface && contract.ContainingNamespace.ToDisplayString() == "System.Numerics"))
             {
                 return false;

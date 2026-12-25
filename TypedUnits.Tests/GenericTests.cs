@@ -129,4 +129,26 @@ public sealed class GenericTests
             }
         }
         """);
+
+    [Fact]
+    public Task ConstraintThatIsSubstitutedWithAnArray() => Analysis.CheckAsync("""
+        abstract class B<T>
+        {
+            public abstract U M<U>(U u) where U : T;
+        }
+
+        sealed class D : B<int[]>
+        {
+            public override U M<U>(U u) => u;
+        }
+
+        class C
+        {
+            void N([Metre] int[] metres, [Second] int[] seconds, [Metre] int m)
+            {
+                m = new D().M(metres)[0];
+                m = new D().M(seconds)[0]; // TU0001
+            }
+        }
+        """);
 }
