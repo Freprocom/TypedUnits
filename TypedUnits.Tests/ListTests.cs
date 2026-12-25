@@ -502,6 +502,23 @@ public sealed class ListTests
         """);
 
     [Fact]
+    public Task ARefusedContainerThatIsCopiedIntoStaysQuiet() => CheckAsync("""
+        class C
+        {
+            static void Lists([Price] decimal[] prices, [Size] decimal[] sizes) { }
+
+            void M(string[] a, string[] b)
+            {
+                var prices = new decimal[2];
+                var sizes = new decimal[2];
+                Array.Copy(a.Select(Read.Value).ToArray(), prices, 1);
+                Array.Copy(b.Select(Read.Value).ToArray(), sizes, 1);
+                Lists(prices, sizes); // TU0011
+            }
+        }
+        """);
+
+    [Fact]
     public async Task ThreeUnits()
     {
         const string source = """
