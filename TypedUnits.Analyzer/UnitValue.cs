@@ -121,17 +121,19 @@ internal sealed class UnitValue
         };
     }
 
-    /// <summary>Whether this is a group that a declaration says, which every value written there is held against.</summary>
-    public bool IsDeclaredGroup { get; private set; }
+    /// <summary>
+    /// Whether this is a group that a declaration says, which every value written there is held against. It has the
+    /// origins of its elements.
+    /// </summary>
+    public bool IsDeclaredGroup => Kind == UnitKind.Grouped && !Origins.IsEmpty;
 
     /// <summary>
     /// The value of a declaration with units on elements of its tuple: a group of the elements that have one, a group
     /// also where all of them are <c>Plain</c>.
     /// </summary>
-    public static UnitValue DeclaredGroup(IEnumerable<(string Name, UnitValue Value)> parts) =>
-        new(UnitKind.Grouped, UnitProduct.Empty, ImmutableArray<Origin>.Empty)
+    public static UnitValue DeclaredGroup(IReadOnlyList<(string Name, UnitValue Value)> parts) =>
+        new(UnitKind.Grouped, UnitProduct.Empty, parts.SelectMany(part => part.Value.Origins).ToImmutableArray())
         {
-            IsDeclaredGroup = true,
             Parts = parts.ToImmutableDictionary(part => part.Name, part => part.Value),
         };
 

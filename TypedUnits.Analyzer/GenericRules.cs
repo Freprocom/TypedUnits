@@ -127,13 +127,12 @@ internal sealed class GenericRules(MemberState member)
         }
 
         // A delegate passed to a member of a generic object may compute what the object gives back or keeps.
-        var computed = call.Creation is null && call.Receiver is not null
-            && TypeParameters.Described(call.Method.ContainingType) is { } held && Computes(call, held)
-            ? held
-            : null;
-        if (computed is not null)
+        ITypeParameterSymbol? computed = null;
+        if (call.Creation is null && call.Receiver is { } receiver
+            && TypeParameters.Described(call.Method.ContainingType) is { } held && Computes(call, held))
         {
-            member.DropRange(call.Receiver!);
+            computed = held;
+            member.DropRange(receiver);
         }
 
         OfferLate(call, units);

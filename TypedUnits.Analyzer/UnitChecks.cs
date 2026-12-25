@@ -234,9 +234,8 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
 
         var operation = OperationTree.WithoutConversions(value.Operation);
         var literal = operation as ITupleOperation;
-        var given = literal is null ? Given(operation).ToArray() : [];
         var fits = true;
-        if (given.Length > 0)
+        if (literal is null && Given(operation).ToArray() is { Length: > 0 } given)
         {
             foreach (var one in given)
             {

@@ -50,7 +50,7 @@ internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declar
     private IEnumerable<Diagnostic> Readable(ImmutableArray<AttributeData> attributes, ITypeSymbol type, string description) =>
         ElementUnits.Read(symbols, attributes, type, description).Unreadable.Select(unreadable => Diagnostic.Create(
             Diagnostics.Unreadable,
-            unreadable.Unit.ApplicationSyntaxReference!.GetSyntax().GetLocation(),
+            unreadable.Unit.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
             unreadable.Place,
             unreadable.Why));
 
@@ -128,15 +128,15 @@ internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declar
     {
         if (unit is { IsDeclaredGroup: true })
         {
-            var before = originals
+            var before = originals.OfType<ITypeSymbol>()
                 .Select(original => ElementUnits.Elements(unit, original).Select(element => element.Type).ToArray())
                 .ToArray();
             return ElementUnits.Elements(unit, type).SelectMany((element, i) => Check(
                 element.Unit,
-                element.Type!,
+                element.Type,
                 before.Select(types => types[i]),
                 at,
-                element.Unit.Origins.IsEmpty ? description : element.Unit.Origins[0].Description));
+                element.Unit.Kind == UnitKind.Grouped ? description : element.Unit.Origins[0].Description));
         }
 
         return Single(unit, type, originals, at, description);

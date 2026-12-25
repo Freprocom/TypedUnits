@@ -106,11 +106,11 @@ internal sealed class MemberState(
     {
         if (declared is { IsDeclaredGroup: true })
         {
-            // Both have the same elements, unless the type as written is a type parameter where the used one is a tuple.
+            // Both have the same elements.
             var before = ElementUnits.Elements(declared, written).ToArray();
             foreach (var ((unit, type), i) in ElementUnits.Elements(declared, used).Select((element, i) => (element, i)))
             {
-                KeepExactUse(unit, before[i].Type!, type!, unit.Origins.IsEmpty ? name : unit.Origins[0].Description, at);
+                KeepExactUse(unit, before[i].Type, type, unit.Kind == UnitKind.Grouped ? name : unit.Origins[0].Description, at);
             }
         }
         else if (declared is { IsKnown: true } && Symbols.ExactIn(declared) is { } exact && Numbers.Floating(written) is null

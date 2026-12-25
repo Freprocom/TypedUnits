@@ -202,7 +202,7 @@ internal sealed class DeclaredUnits
         var units = read
             .Select(unit => (unit.Path, Value: Declaring(unit.Unit, OriginOf(symbol, unit.Place))))
             .ToArray();
-        return units[0].Path.Length == 0 ? units[0].Value : ElementUnits.Group(units);
+        return units[0].Path.Length == 0 ? units[0].Value : ElementUnits.Group(units, depth: 0);
     }
 
     /// <summary>What can't be read in the declarations of other assemblies that have been asked for.</summary>
@@ -214,9 +214,8 @@ internal sealed class DeclaredUnits
         }
     }
 
-    private UnitValue Declaring(AttributeData attribute, Origin origin)
+    private UnitValue Declaring(INamedTypeSymbol unit, Origin origin)
     {
-        var unit = attribute.AttributeClass!;
         return _symbols.IsPlain(unit) ? UnitValue.DeclaredPlain(origin) : UnitValue.Known(_symbols.Expand(unit), origin).WithRange(_symbols.RangeOf(unit)).WithExact(_symbols.ExactClass(unit));
     }
 
