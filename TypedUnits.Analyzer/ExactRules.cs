@@ -114,6 +114,29 @@ internal sealed class ExactRules(UnitSymbols symbols, DeclaredUnits declared)
         ISymbol at,
         string description)
     {
+        if (unit is { IsDeclaredGroup: true })
+        {
+            var before = originals
+                .Select(original => ElementUnits.Elements(unit, original).Select(element => element.Type).ToArray())
+                .ToArray();
+            return ElementUnits.Elements(unit, type).SelectMany((element, i) => Check(
+                element.Unit,
+                element.Type!,
+                before.Select(types => types[i]),
+                at,
+                element.Unit.Origins.IsEmpty ? description : element.Unit.Origins[0].Description));
+        }
+
+        return Single(unit, type, originals, at, description);
+    }
+
+    private IEnumerable<Diagnostic> Single(
+        UnitValue? unit,
+        ITypeSymbol type,
+        IEnumerable<ITypeSymbol?> originals,
+        ISymbol at,
+        string description)
+    {
         if (unit is { IsKnown: true } && symbols.ExactIn(unit) is { } exact && Numbers.Floating(type) is { } floating
             && !originals.Any(original => original is not null && Numbers.Floating(original) is not null))
         {

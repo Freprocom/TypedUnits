@@ -194,7 +194,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         {
             member.Checks.Require(held, parameter, argument.Value);
         }
-        else if (held.Value.IsKnown)
+        else if (held.Value.CarriesUnits)
         {
             member.Checks.Require(parameter, held, argument.Value);
         }

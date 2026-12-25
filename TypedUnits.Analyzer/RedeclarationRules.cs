@@ -103,7 +103,25 @@ internal sealed class RedeclarationRules(DeclaredUnits declared)
 
     private static void Compare(SymbolAnalysisContext context, ISymbol member, UnitValue? own, UnitValue? inherited)
     {
-        if (own is not null && inherited is not null && !own.Unit.SameAs(inherited.Unit))
+        if (own is null || inherited is null)
+        {
+            return;
+        }
+
+        if (own.Kind == UnitKind.Grouped || inherited.Kind == UnitKind.Grouped)
+        {
+            // Element by element. A unit for the whole is one for each element.
+            var names = own.Parts.Keys.Union(inherited.Parts.Keys).OrderBy(ElementUnits.Index);
+            foreach (var name in names)
+            {
+                Compare(
+                    context,
+                    member,
+                    own.Kind == UnitKind.Grouped ? own.Find(name) : own,
+                    inherited.Kind == UnitKind.Grouped ? inherited.Find(name) : inherited);
+            }
+        }
+        else if (!own.Unit.SameAs(inherited.Unit))
         {
             context.ReportDiagnostic(UnitChecks.Redeclared(member.Locations[0], own, inherited));
         }

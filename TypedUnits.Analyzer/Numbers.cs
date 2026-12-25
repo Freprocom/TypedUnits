@@ -64,6 +64,27 @@ internal static class Numbers
         return null;
     }
 
+    /// <summary>
+    /// The tuple that a type is or holds, on the way that <see cref="Floating"/> takes: the element of a nullable, a
+    /// task, a list or an array. Its elements are what a unit names with <c>Element</c>.
+    /// </summary>
+    public static INamedTypeSymbol? TupleIn(ITypeSymbol type)
+    {
+        var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        ITypeSymbol? part = type;
+        while (part is not null && seen.Add(part))
+        {
+            if (part is INamedTypeSymbol { IsTupleType: true } tuple)
+            {
+                return tuple;
+            }
+
+            part = Described(part).FirstOrDefault();
+        }
+
+        return null;
+    }
+
     private static IEnumerable<ITypeSymbol> Described(ITypeSymbol type)
     {
         if (type is INamedTypeSymbol { IsTupleType: true } tuple)

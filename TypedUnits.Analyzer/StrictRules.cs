@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -89,9 +90,9 @@ internal sealed class StrictRules
     private void Field(SymbolAnalysisContext context)
     {
         var field = (IFieldSymbol)context.Symbol;
-        if (!IsExempt(field) && IsBoundary(field) && _declared.Of(field) is null)
+        if (!IsExempt(field) && IsBoundary(field))
         {
-            Require(context, field.Type, field, "field '" + Qualified(field) + "'");
+            Require(context, _declared.Of(field), field.Type, field, "field '" + Qualified(field) + "'");
         }
     }
 
@@ -108,9 +109,9 @@ internal sealed class StrictRules
         // The property of a record's positional parameter is reported on the parameter.
         var positional = property.DeclaringSyntaxReferences.Any(
             declaration => declaration.GetSyntax(context.CancellationToken) is ParameterSyntax);
-        if (!positional && _declared.Of(property) is null)
+        if (!positional)
         {
-            Require(context, property.Type, property, "property '" + Qualified(property) + "'");
+            Require(context, _declared.Of(property), property.Type, property, "property '" + Qualified(property) + "'");
         }
     }
 
@@ -145,9 +146,9 @@ internal sealed class StrictRules
         foreach (var parameter in constructor.Parameters)
         {
             ISymbol? boundary = visible ? parameter : DeclarationBases.Positional(parameter);
-            if (boundary is not null && _declared.Of(boundary) is null)
+            if (boundary is not null)
             {
-                Require(context, parameter.Type, parameter, "parameter '" + parameter.Name + "'");
+                Require(context, _declared.Of(boundary), parameter.Type, parameter, "parameter '" + parameter.Name + "'");
             }
         }
     }
@@ -156,9 +157,9 @@ internal sealed class StrictRules
     private void Type(SymbolAnalysisContext context)
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        if (type.ExtensionParameter is { } receiver && IsVisible(type.ContainingType) && _declared.Of(receiver) is null)
+        if (type.ExtensionParameter is { } receiver && IsVisible(type.ContainingType))
         {
-            Require(context, receiver.Type, receiver, "parameter '" + receiver.Name + "'");
+            Require(context, _declared.Of(receiver), receiver.Type, receiver, "parameter '" + receiver.Name + "'");
         }
 
         if (type.DelegateInvokeMethod is { } invoke && IsVisible(type) && !IsExempt(type))
@@ -171,23 +172,37 @@ internal sealed class StrictRules
     private void Signature(SymbolAnalysisContext context, IMethodSymbol method, ISymbol named)
     {
         Require(context, method.Parameters);
-        if (_declared.OfReturn(method) is null)
-        {
-            Require(context, method.ReturnType, named, "return value of '" + named.Name + "'");
-        }
+        Require(context, _declared.OfReturn(method), method.ReturnType, named, "return value of '" + named.Name + "'");
     }
 
     private void Require(SymbolAnalysisContext context, IEnumerable<IParameterSymbol> parameters)
     {
-        foreach (var parameter in parameters.Where(parameter => _declared.Of(parameter) is null))
+        foreach (var parameter in parameters)
         {
-            Require(context, parameter.Type, parameter, "parameter '" + parameter.Name + "'");
+            Require(context, _declared.Of(parameter), parameter.Type, parameter, "parameter '" + parameter.Name + "'");
         }
     }
 
-    private static void Require(SymbolAnalysisContext context, ITypeSymbol type, ISymbol at, string description)
+    /// <summary>
+    /// Reports a number without a declared unit. Where units are declared for elements of a tuple, each element is
+    /// asked for its own.
+    /// </summary>
+    private static void Require(SymbolAnalysisContext context, UnitValue? unit, ITypeSymbol type, ISymbol at, string description)
     {
-        if (Numbers.Holds(type))
+        if (unit is { IsDeclaredGroup: true } && Numbers.TupleIn(type) is { } tuple)
+        {
+            for (var i = 0; i < tuple.TupleElements.Length; i++)
+            {
+                var element = tuple.TupleElements[i];
+                Require(
+                    context,
+                    unit.Find(ElementUnits.Name(i)),
+                    element.Type,
+                    at,
+                    "element '" + element.Name + "' of " + description);
+            }
+        }
+        else if (unit is null && Numbers.Holds(type))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 Diagnostics.UndeclaredBoundary,

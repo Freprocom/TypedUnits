@@ -26,7 +26,7 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
 }
 
 /// <summary>Says whether units fit each other, and reports the ones that don't once reporting is on.</summary>
-internal sealed class UnitChecks(Action<Diagnostic> report)
+internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, UnitValue> valueOf)
 {
     private readonly HashSet<(string Id, Location At, string Arguments)> _reported = [];
 
@@ -102,7 +102,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
     {
         if (target.Value.Kind == UnitKind.Grouped)
         {
-            return RequireParts(value, target, at);
+            return target.Value.IsDeclaredGroup ? RequireElements(value, target, at) : RequireParts(value, target, at);
         }
 
         if (!target.Value.IsKnown && !target.Value.IsDeclaredPlain)
@@ -117,7 +117,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
             var fits = true;
             foreach (var part in value.Value.Parts.OrderBy(part => part.Key, StringComparer.Ordinal))
             {
-                var element = literal?.Elements[IndexOf(part.Key)];
+                var element = literal?.Elements[ElementUnits.Index(part.Key)];
                 fits &= Require(new Operand(part.Value, element ?? value.Operation), target, element ?? at);
             }
 
@@ -185,6 +185,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
         IArrayInitializerOperation initializer => initializer.ElementValues,
         ICollectionExpressionOperation collection => collection.Elements,
+        IObjectCreationOperation { Initializer: { } initializer } => CallRules.Added(initializer).Select(added => added.Value),
         _ => [],
     };
 
@@ -212,7 +213,7 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         {
             var written = literal is null
                 ? new Operand(value.Value.Part(part.Key), value.Operation, PartName(value.Operation, part.Key))
-                : new Operand(value.Value.Part(part.Key), literal.Elements[IndexOf(part.Key)]);
+                : new Operand(value.Value.Part(part.Key), literal.Elements[ElementUnits.Index(part.Key)]);
             var held = new Operand(part.Value, target.Operation, PartName(target.Operation, part.Key));
             fits &= Require(written, held, literal is null ? at : written.Operation);
         }
@@ -220,7 +221,51 @@ internal sealed class UnitChecks(Action<Diagnostic> report)
         return fits;
     }
 
-    private static int IndexOf(string element) => int.Parse(element.Substring("Item".Length), CultureInfo.InvariantCulture) - 1;
+    /// <summary>
+    /// Holds what is written into a declaration with units on elements against them, element by element: each tuple
+    /// that the expression chooses among or lists. A value that has one unit, or none, is every element of its tuple.
+    /// </summary>
+    private bool RequireElements(Operand value, Operand target, IOperation at)
+    {
+        if (value.Value.Kind == UnitKind.Pending)
+        {
+            return true;
+        }
+
+        var operation = OperationTree.WithoutConversions(value.Operation);
+        var literal = operation as ITupleOperation;
+        var given = literal is null ? Given(operation).ToArray() : [];
+        var fits = true;
+        if (given.Length > 0)
+        {
+            foreach (var one in given)
+            {
+                fits &= Require(new Operand(valueOf(one), one), target, one);
+            }
+
+            return fits;
+        }
+
+        foreach (var part in target.Value.Parts.OrderBy(part => ElementUnits.Index(part.Key)))
+        {
+            var held = Operand.Declared(part.Value, target.Operation, target.Name);
+            if (literal is not null)
+            {
+                var element = literal.Elements[ElementUnits.Index(part.Key)];
+                fits &= Require(new Operand(valueOf(element), element), held, element);
+            }
+            else if (value.Value.Kind == UnitKind.Grouped)
+            {
+                fits &= Require(new Operand(value.Value.Part(part.Key), value.Operation, PartName(value.Operation, part.Key)), held, at);
+            }
+            else if (!Require(value, held, at))
+            {
+                return false;
+            }
+        }
+
+        return fits;
+    }
 
     private static string PartName(IOperation whole, string part) => "'" + TextOf(whole) + "." + part + "'";
 

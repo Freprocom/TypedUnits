@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -103,7 +104,16 @@ internal sealed class MemberState(
     /// </summary>
     public void KeepExactUse(UnitValue? declared, ITypeSymbol written, ITypeSymbol used, string name, IOperation at)
     {
-        if (declared is { IsKnown: true } && Symbols.ExactIn(declared) is { } exact && Numbers.Floating(written) is null
+        if (declared is { IsDeclaredGroup: true })
+        {
+            // Both have the same elements, unless the type as written is a type parameter where the used one is a tuple.
+            var before = ElementUnits.Elements(declared, written).ToArray();
+            foreach (var ((unit, type), i) in ElementUnits.Elements(declared, used).Select((element, i) => (element, i)))
+            {
+                KeepExactUse(unit, before[i].Type!, type!, unit.Origins.IsEmpty ? name : unit.Origins[0].Description, at);
+            }
+        }
+        else if (declared is { IsKnown: true } && Symbols.ExactIn(declared) is { } exact && Numbers.Floating(written) is null
             && Numbers.Floating(used) is { } floating && OperationTree.Ancestor<INameOfOperation>(at) is null)
         {
             Checks.Inexact(new Operand(declared, at, name), floating, exact, at);

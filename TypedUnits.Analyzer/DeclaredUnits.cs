@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 
@@ -26,37 +28,64 @@ internal sealed class DeclaredUnits
 
     private UnitValue? Read(ISymbol symbol) => symbol switch
     {
-        IFieldSymbol field => FromAttributes(field, field.GetAttributes(), "field '" + Qualified(field) + "'"),
+        IFieldSymbol field => Own(field),
         IPropertySymbol property => ReadProperty(property),
         IParameterSymbol parameter => ReadParameter(parameter),
         _ => null,
     };
 
-    private UnitValue? ReadProperty(IPropertySymbol property)
+    private UnitValue? Own(IFieldSymbol field) =>
+        FromAttributes(field, field.GetAttributes(), field.OriginalDefinition.Type, "field '" + Qualified(field) + "'");
+
+    private UnitValue? ReadProperty(IPropertySymbol property) => Inherited(Chain(property), property.OriginalDefinition.Type);
+
+    private IEnumerable<UnitValue?> Chain(IPropertySymbol property)
     {
         for (var current = property; current is not null; current = current.OverriddenProperty)
         {
-            if (Own(current) is { } unit)
+            yield return Own(current);
+        }
+
+        foreach (var contract in DeclarationBases.Contracts(property))
+        {
+            yield return Of(contract);
+        }
+    }
+
+    /// <summary>
+    /// The first unit of a member and what it inherits from, in that order. Where that is for elements of a tuple, the
+    /// ones after it give the elements it says nothing about.
+    /// </summary>
+    private static UnitValue? Inherited(IEnumerable<UnitValue?> chain, ITypeSymbol type)
+    {
+        UnitValue? result = null;
+        foreach (var unit in chain)
+        {
+            if (unit is not null)
             {
-                return unit;
+                result = result is null ? unit : ElementUnits.Inherit(result, unit, type);
+                if (result.Kind != UnitKind.Grouped)
+                {
+                    break;
+                }
             }
         }
 
-        return DeclarationBases.Contracts(property).Select(Of).FirstOrDefault(unit => unit is not null);
+        return result;
     }
 
     /// <summary>The unit that a property's own declaration gives it.</summary>
     public UnitValue? Own(IPropertySymbol property) =>
-        FromAttributes(property, property.GetAttributes(), "property '" + Qualified(property) + "'")
+        FromAttributes(property, property.GetAttributes(), property.OriginalDefinition.Type, "property '" + Qualified(property) + "'")
         ?? FromRecordParameter(property);
 
     /// <summary>The unit that a parameter's own declaration gives it.</summary>
-    public UnitValue? Own(IParameterSymbol parameter) =>
-        FromAttributes(parameter, parameter.GetAttributes(), "parameter '" + parameter.Name + "'");
+    public UnitValue? Own(IParameterSymbol parameter) => FromAttributes(
+        parameter, parameter.GetAttributes(), parameter.OriginalDefinition.Type, "parameter '" + parameter.Name + "'");
 
     /// <summary>The unit that a method's own declaration gives to what it returns.</summary>
-    public UnitValue? OwnReturn(IMethodSymbol method) =>
-        FromAttributes(method, method.GetReturnTypeAttributes(), "return value of '" + method.Name + "'");
+    public UnitValue? OwnReturn(IMethodSymbol method) => FromAttributes(
+        method, method.GetReturnTypeAttributes(), method.OriginalDefinition.ReturnType, "return value of '" + method.Name + "'");
 
     private UnitValue? FromRecordParameter(IPropertySymbol property)
     {
@@ -68,7 +97,8 @@ internal sealed class DeclaredUnits
         return property.ContainingType.InstanceConstructors
             .SelectMany(constructor => constructor.Parameters)
             .Where(parameter => parameter.Name == property.Name && SymbolEqualityComparer.Default.Equals(parameter.Type, property.Type))
-            .Select(parameter => FromAttributes(parameter, parameter.GetAttributes(), "property '" + Qualified(property) + "'"))
+            .Select(parameter => FromAttributes(
+                parameter, parameter.GetAttributes(), parameter.OriginalDefinition.Type, "property '" + Qualified(property) + "'"))
             .FirstOrDefault(unit => unit is not null);
     }
 
@@ -82,14 +112,15 @@ internal sealed class DeclaredUnits
                 : accessor.MethodKind == MethodKind.PropertySet ? Of(property) : null;
         }
 
+        return Inherited(Chain(parameter), parameter.OriginalDefinition.Type);
+    }
+
+    private IEnumerable<UnitValue?> Chain(IParameterSymbol parameter)
+    {
         var current = parameter;
         while (current is not null)
         {
-            if (Own(current) is { } unit)
-            {
-                return unit;
-            }
-
+            yield return Own(current);
             current = Overridden(current);
         }
 
@@ -97,17 +128,19 @@ internal sealed class DeclaredUnits
         // written on the property alone is the property's.
         if (DeclarationBases.Positional(parameter) is { } declaredBy && Own(declaredBy) is null)
         {
-            return Of(declaredBy);
+            yield return Of(declaredBy);
+            yield break;
         }
 
-        return DeclarationBases.Contracts(parameter.ContainingSymbol)
-            .Select(contract => contract switch
+        foreach (var contract in DeclarationBases.Contracts(parameter.ContainingSymbol))
+        {
+            yield return contract switch
             {
                 IMethodSymbol method => Of(method.Parameters[parameter.Ordinal]),
                 IPropertySymbol indexer => Of(indexer.Parameters[parameter.Ordinal]),
                 _ => null,
-            })
-            .FirstOrDefault(unit => unit is not null);
+            };
+        }
     }
 
     private static IParameterSymbol? Overridden(IParameterSymbol parameter) => parameter.ContainingSymbol switch
@@ -124,29 +157,45 @@ internal sealed class DeclaredUnits
             return Of(property);
         }
 
+        return Inherited(Chain(method), method.OriginalDefinition.ReturnType);
+    }
+
+    private IEnumerable<UnitValue?> Chain(IMethodSymbol method)
+    {
         for (var current = method; current is not null; current = current.OverriddenMethod)
         {
-            if (OwnReturn(current) is { } unit)
+            yield return OwnReturn(current);
+        }
+
+        foreach (var contract in DeclarationBases.Contracts(method).OfType<IMethodSymbol>())
+        {
+            yield return OfReturn(contract);
+        }
+    }
+
+    private UnitValue? FromAttributes(ISymbol symbol, ImmutableArray<AttributeData> attributes, ITypeSymbol type, string description)
+    {
+        var units = attributes.Where(attribute => _symbols.IsUnit(attribute.AttributeClass)).ToArray();
+        var elements = new List<(int[] Path, UnitValue Value)>();
+        foreach (var attribute in units)
+        {
+            if (ElementUnits.Named(attribute) is { } name && ElementUnits.Path(type, name) is { } path)
             {
-                return unit;
+                elements.Add((path, Declaring(attribute, OriginOf(symbol, "element '" + name + "' of " + description))));
             }
         }
 
-        return DeclarationBases.Contracts(method)
-            .OfType<IMethodSymbol>()
-            .Select(OfReturn)
-            .FirstOrDefault(unit => unit is not null);
-    }
-
-    private UnitValue? FromAttributes(ISymbol symbol, System.Collections.Immutable.ImmutableArray<AttributeData> attributes, string description)
-    {
-        var unit = attributes.Select(attribute => attribute.AttributeClass).FirstOrDefault(_symbols.IsUnit);
-        if (unit is null)
+        if (elements.Count > 0)
         {
-            return null;
+            return ElementUnits.Group(elements);
         }
 
-        var origin = OriginOf(symbol, description);
+        return units.Length == 0 ? null : Declaring(units[0], OriginOf(symbol, description));
+    }
+
+    private UnitValue Declaring(AttributeData attribute, Origin origin)
+    {
+        var unit = attribute.AttributeClass!;
         return _symbols.IsPlain(unit) ? UnitValue.DeclaredPlain(origin) : UnitValue.Known(_symbols.Expand(unit), origin).WithRange(_symbols.RangeOf(unit)).WithExact(_symbols.ExactClass(unit));
     }
 
