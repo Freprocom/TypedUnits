@@ -96,7 +96,7 @@ internal sealed class OperatorRules(MemberState member)
         var operand = member.ValueOf(conversion.Operand);
         var keeps = conversion.Type is not { } type || Numbers.CanHold(type)
             || operand.Kind is UnitKind.Pending or UnitKind.Failed;
-        return keeps ? operand : UnitValue.Plain;
+        return keeps ? TypeParameters.Seen(operand, conversion.Operand.Type, conversion.Type) : UnitValue.Plain;
     }
 
     public UnitValue Alternatives(params IOperation[] alternatives) =>

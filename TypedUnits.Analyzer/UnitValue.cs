@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -24,7 +25,10 @@ internal enum UnitKind
     Grouped,
 }
 
-/// <summary>What is known about the unit of one expression or local.</summary>
+/// <summary>
+/// What is known about the unit of one expression or local. A type with more than one type argument of numbers has a
+/// unit for each: the value itself is that of the last one, as of a dictionary's values, and the others are beside it.
+/// </summary>
 internal sealed class UnitValue
 {
     /// <summary>With this many locals waited for, the wait can name its local.</summary>
@@ -60,19 +64,29 @@ internal sealed class UnitValue
 
     /// <summary>The same value with this range. Only a known value has one.</summary>
     public UnitValue WithRange(UnitRange? range) =>
-        !IsKnown || ReferenceEquals(range, Range) ? this : new UnitValue(Kind, Unit, Origins) { Range = range, Exact = Exact };
+        Under is { } under ? Rebuilt(under.WithRange(range), Beside)
+        : !IsKnown || ReferenceEquals(range, Range) ? this
+        : new UnitValue(Kind, Unit, Origins) { Range = range, Exact = Exact };
 
     public UnitValue WithExact(Origin? exact) =>
-        !IsKnown || exact is null ? this : new UnitValue(Kind, Unit, Origins) { Range = Range, Exact = exact };
+        Under is { } under ? Rebuilt(under.WithExact(exact), Beside)
+        : !IsKnown || exact is null ? this
+        : new UnitValue(Kind, Unit, Origins) { Range = Range, Exact = exact };
 
     /// <summary>What is left after arithmetic: the unit, but no range, in the elements of a group too.</summary>
-    public UnitValue WithoutRange() => Kind == UnitKind.Grouped
-        ? Changed(Parts.Select(part => (part.Key, part.Value.WithoutRange())))
+    public UnitValue WithoutRange() =>
+        Under is { } under ? Rebuilt(under.WithoutRange(), Beside.ToImmutableSortedDictionary(one => one.Key, one => one.Value.WithoutRange()))
+        : Kind == UnitKind.Grouped ? Changed(Parts.Select(part => (part.Key, part.Value.WithoutRange())))
         : WithRange(null);
 
     /// <summary>This value where it may be the other one instead: with a range that covers both, if both have one.</summary>
     public UnitValue Join(UnitValue other)
     {
+        if (IsLayered || other.IsLayered)
+        {
+            return Rebuilt(Main.Join(other.Main), Both(other, (first, second) => first.Join(second)));
+        }
+
         if (Kind == UnitKind.Grouped && other.Kind == UnitKind.Grouped)
         {
             return Changed(Parts.Select(part => (part.Key, part.Value.Join(other.Part(part.Key)))));
@@ -88,6 +102,75 @@ internal sealed class UnitValue
         return changed.All(part => ReferenceEquals(part.Value, Parts[part.Name])) ? this : Group(changed);
     }
 
+    /// <summary>
+    /// What a local that has this value is after it is also given another one: the first unit it gets for each type
+    /// argument, with a range that covers both.
+    /// </summary>
+    public UnitValue Merge(UnitValue other) =>
+        IsLayered || other.IsLayered ? Rebuilt(Main.Merge(other.Main), Both(other, (first, second) => first.Merge(second)))
+        : CarriesUnits ? Join(other)
+        : other.CarriesUnits ? other
+        : this;
+
+    /// <summary>The value of the last type argument of numbers, apart from the others.</summary>
+    public UnitValue Main => Under ?? this;
+
+    public bool IsLayered => Under is not null;
+
+    private UnitValue? Under { get; set; }
+
+    /// <summary>The units of the other type arguments of numbers by position, those that something is said about.</summary>
+    public ImmutableSortedDictionary<int, UnitValue> Beside { get; private set; } = ImmutableSortedDictionary<int, UnitValue>.Empty;
+
+    /// <summary>The value of the type argument at this position, if something is said about it.</summary>
+    public UnitValue? Slot(int position) => Beside.TryGetValue(position, out var value) ? value : null;
+
+    /// <summary>The value of a type with these values beside that of its last type argument of numbers.</summary>
+    public static UnitValue Layered(UnitValue main, ImmutableSortedDictionary<int, UnitValue> beside)
+    {
+        var all = beside.Values.Append(main).ToArray();
+        if (all.Any(value => value.Kind == UnitKind.Pending))
+        {
+            return Waiting(all);
+        }
+
+        // Without anything to keep apart it is like any other value.
+        if (!main.IsLayered && (beside.IsEmpty || all.All(value => value.Kind == UnitKind.Constant)))
+        {
+            return main;
+        }
+
+        return new UnitValue(main.Kind, main.Unit, main.Origins)
+        {
+            Range = main.Range,
+            Exact = main.Exact,
+            Parts = main.Parts,
+            Under = main,
+            Beside = beside,
+        };
+    }
+
+    /// <summary>
+    /// The value as a local keeps it: a number beside which something else is kept is a plain one where no unit was
+    /// written to it, as a local without a unit is.
+    /// </summary>
+    public UnitValue Held() =>
+        Under is not { } under ? this : Rebuilt(under.Kind == UnitKind.Constant ? Plain : under.Held(), Beside);
+
+    /// <summary>The same layers with these values, or this one where none of them is another.</summary>
+    private UnitValue Rebuilt(UnitValue main, ImmutableSortedDictionary<int, UnitValue> beside) =>
+        ReferenceEquals(main, Under) && beside.Count == Beside.Count
+        && beside.All(one => Beside.TryGetValue(one.Key, out var held) && ReferenceEquals(held, one.Value))
+            ? this
+            : Layered(main, beside);
+
+    private ImmutableSortedDictionary<int, UnitValue> Both(UnitValue other, Func<UnitValue, UnitValue, UnitValue> combine) =>
+        Beside.Keys.Union(other.Beside.Keys).ToImmutableSortedDictionary(
+            position => position,
+            position => !Beside.TryGetValue(position, out var first) ? other.Beside[position]
+                : !other.Beside.TryGetValue(position, out var second) ? first
+                : combine(first, second));
+
     public bool IsKnown => Kind == UnitKind.Known;
 
     /// <summary>A declaration that says <c>Plain</c>: a plain number that no unit may be put into.</summary>
@@ -97,7 +180,8 @@ internal sealed class UnitValue
     public string UnitName => Unit.IsEmpty ? "Plain" : Unit.ToString();
 
     /// <summary>Whether there is a unit to hand on: its own, or an element's.</summary>
-    public bool CarriesUnits => Kind is UnitKind.Known or UnitKind.Grouped;
+    public bool CarriesUnits =>
+        Kind is UnitKind.Known or UnitKind.Grouped || (Under?.CarriesUnits ?? false) || Beside.Values.Any(value => value.CarriesUnits);
 
     /// <summary>The elements of a group by name: <c>Item1</c> and so on in a tuple.</summary>
     public ImmutableDictionary<string, UnitValue> Parts { get; private set; } = ImmutableDictionary<string, UnitValue>.Empty;

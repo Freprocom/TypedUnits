@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -51,9 +52,10 @@ internal sealed class GenericRules(MemberState member)
             var index = call.Arguments.IndexOf(argument);
             member.Checks.Quietly(() =>
             {
-                foreach (var (parameter, type) in LambdaParameters(argument, lambda))
+                foreach (var (parameter, original, used) in LambdaParameters(argument, lambda))
                 {
-                    member.Locals.Offer(parameter, UnitOf(type, call, index));
+                    var value = TypeParameters.Build(original, used, type => UnitOf(type, call, index));
+                    member.Locals.Offer(parameter, value ?? UnitValue.Plain);
                 }
             });
         }
@@ -79,8 +81,9 @@ internal sealed class GenericRules(MemberState member)
         {
             for (var i = 0; i < passed.Length; i++)
             {
-                var type = TypeParameters.Described(original.Parameters[i].Type, used.Parameters[i].Type);
-                passed[i] = new Operand(type is null ? UnitValue.Plain : UnitOf(type, call, index), creation);
+                var value = TypeParameters.Build(
+                    original.Parameters[i].Type, used.Parameters[i].Type, type => UnitOf(type, call, index));
+                passed[i] = new Operand(value ?? UnitValue.Plain, creation);
             }
         });
         foreach (var (value, parameter) in passed.Zip(method.Parameters, (value, parameter) => (value, parameter)))
@@ -143,70 +146,25 @@ internal sealed class GenericRules(MemberState member)
             return UnitValue.Failed;
         }
 
-        if (call.Creation is null && Tuple(call, units) is { } group)
-        {
-            return group;
-        }
-
-        var result = call.Creation is null
-            ? TypeParameters.Described(call.Method.OriginalDefinition.ReturnType, call.Method.ReturnType)
-            : TypeParameters.Described(call.Method.ContainingType);
-        if (result is null)
+        var (original, constructed) = call.Creation is null
+            ? (call.Method.OriginalDefinition.ReturnType, call.Method.ReturnType)
+            : ((ITypeSymbol)call.Method.ContainingType.OriginalDefinition, (ITypeSymbol)call.Method.ContainingType);
+        if (!TypeParameters.Mentions(original, constructed, _ => true))
         {
             return null;
         }
 
-        var value = units.TryGetValue(result, out var own) ? own : OfReceiver(result, call);
-        if (SymbolEqualityComparer.Default.Equals(result, computed))
+        var value = TypeParameters.Build(original, constructed, type =>
         {
-            value = value.WithoutRange();
-        }
+            var own = units.TryGetValue(type, out var unit) ? unit : OfReceiver(type, call);
+            return SymbolEqualityComparer.Default.Equals(type, computed) ? own?.WithoutRange() : own;
+        }) ?? UnitValue.Plain;
 
         // A number that a method of the type gives may be a sum or any other arithmetic on what it was given.
         return call.Creation is null && Numbers.IsNumber(call.Method.ReturnType) && !OnlyChooses(call.Method)
-            && !CannotCompute(call.Method, result)
+            && !(TypeParameters.Described(original, constructed) is { } result && CannotCompute(call.Method, result))
             ? value.WithoutRange()
             : value;
-    }
-
-    /// <summary>
-    /// A method that returns a tuple with elements of type parameters, inside a collection or not, gives a group with
-    /// the unit of each. Null for other methods.
-    /// </summary>
-    private UnitValue? Tuple(GenericCall call, Dictionary<ITypeParameterSymbol, UnitValue> units)
-    {
-        var (original, constructed) = (call.Method.OriginalDefinition.ReturnType, call.Method.ReturnType);
-        while (!original.IsTupleType)
-        {
-            switch (original, constructed)
-            {
-                case (IArrayTypeSymbol array, IArrayTypeSymbol used):
-                    (original, constructed) = (array.ElementType, used.ElementType);
-                    break;
-                case (INamedTypeSymbol named, INamedTypeSymbol used)
-                    when used.TypeArguments.ToList().FindLastIndex(Numbers.CanHold) is >= 0 and var last:
-                    (original, constructed) = (named.TypeArguments[last], used.TypeArguments[last]);
-                    break;
-                default:
-                    return null;
-            }
-        }
-
-        var elements = ((INamedTypeSymbol)original).TupleElements
-            .Zip(((INamedTypeSymbol)constructed).TupleElements, (element, used) => TypeParameters.Described(element.Type, used.Type))
-            .ToArray();
-        if (elements.All(type => type is null))
-        {
-            return null;
-        }
-
-        return UnitValue.Group(elements
-            .Select((type, i) => (
-                "Item" + (i + 1),
-                type is null ? UnitValue.Plain
-                : units.TryGetValue(type, out var own) ? own
-                : OfReceiver(type, call)))
-            .ToArray());
     }
 
     /// <summary>A lambda that comes before an argument of its parameter's type, or returns that type, is offered it again.</summary>
@@ -219,11 +177,15 @@ internal sealed class GenericRules(MemberState member)
                 continue;
             }
 
-            foreach (var (parameter, type) in LambdaParameters(call.Arguments[index], lambda))
+            foreach (var (parameter, original, used) in LambdaParameters(call.Arguments[index], lambda))
             {
-                if (units.TryGetValue(type, out var unit) && call.Arguments.Skip(index).Any(argument => IsSource(argument, type)))
+                var later = TypeParameters.Build(original, used, type =>
+                    units.TryGetValue(type, out var unit) && call.Arguments.Skip(index).Any(argument => IsSource(argument, type))
+                        ? unit
+                        : null);
+                if (later is not null)
                 {
-                    member.Locals.Offer(parameter, unit);
+                    member.Locals.Offer(parameter, later);
                 }
             }
         }
@@ -235,8 +197,7 @@ internal sealed class GenericRules(MemberState member)
         foreach (var argument in call.Arguments)
         {
             if (argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out } parameter && member.Declared.Of(parameter) is null
-                && TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type) is { } type
-                && units.TryGetValue(type, out var unit))
+                && TypeParameters.Build(parameter.OriginalDefinition.Type, parameter.Type, Of(units)) is { } unit)
             {
                 var target = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
                 member.Offer(target, unit);
@@ -259,14 +220,16 @@ internal sealed class GenericRules(MemberState member)
         {
             if (argument.Parameter is { RefKind: RefKind.None } parameter && member.Declared.Of(parameter) is null
                 && parameter.OriginalDefinition.Type is not ITypeParameterSymbol
-                && TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type) is { } type
-                && units.TryGetValue(type, out var unit)
+                && TypeParameters.Build(parameter.OriginalDefinition.Type, parameter.Type, Of(units)) is { } unit
                 && OperationTree.Behind(argument.Value) is ILocalReferenceOperation local)
             {
                 member.Locals.OfferFromUse(local.Local, unit);
             }
         }
     }
+
+    private static Func<ITypeParameterSymbol, UnitValue?> Of(Dictionary<ITypeParameterSymbol, UnitValue> units) =>
+        type => units.TryGetValue(type, out var unit) ? unit : null;
 
     /// <summary>Whether a delegate that is passed can write a value of the type parameter by reference.</summary>
     private static bool WritesByReference(GenericCall call, ITypeParameterSymbol type) =>
@@ -299,7 +262,7 @@ internal sealed class GenericRules(MemberState member)
             ? lambda
             : null;
 
-    private static IEnumerable<(IParameterSymbol Parameter, ITypeParameterSymbol Type)> LambdaParameters(
+    private static IEnumerable<(IParameterSymbol Parameter, ITypeSymbol Original, ITypeSymbol Used)> LambdaParameters(
         IArgumentOperation argument,
         IAnonymousFunctionOperation lambda)
     {
@@ -312,44 +275,64 @@ internal sealed class GenericRules(MemberState member)
 
         for (var i = 0; i < used.Parameters.Length; i++)
         {
-            if (TypeParameters.Described(original.Parameters[i].Type, used.Parameters[i].Type) is { } type)
+            var (declared, made) = (original.Parameters[i].Type, used.Parameters[i].Type);
+            if (TypeParameters.Mentions(declared, made, _ => true))
             {
-                yield return (lambda.Symbol.Parameters[i], type);
+                yield return (lambda.Symbol.Parameters[i], declared, made);
             }
         }
     }
 
     /// <summary>Whether an argument is one of those that decide the unit of a type parameter.</summary>
-    private static bool IsSource(IArgumentOperation argument, ITypeParameterSymbol type)
+    private static bool IsSource(IArgumentOperation argument, ITypeParameterSymbol type) =>
+        Giving(argument) is var (original, used)
+        && TypeParameters.Mentions(original, used, found => SymbolEqualityComparer.Default.Equals(found, type));
+
+    /// <summary>
+    /// The type of what an argument gives its method: its own, or what a delegate returns. A comparer only orders what
+    /// others give.
+    /// </summary>
+    private static (ITypeSymbol Original, ITypeSymbol Used)? Giving(IArgumentOperation argument)
     {
-        if (argument.Parameter is not { } parameter)
+        if (argument.Parameter is not { } parameter || IsComparer(parameter.Type))
         {
-            return false;
+            return null;
         }
 
         var original = parameter.OriginalDefinition.Type;
-        var described = TypeParameters.DelegateOf(original) is { } declared && TypeParameters.DelegateOf(parameter.Type) is { } used
-            ? TypeParameters.Described(declared.ReturnType, used.ReturnType)
-            : TypeParameters.Described(original, parameter.Type);
-        return SymbolEqualityComparer.Default.Equals(described, type);
+        return TypeParameters.DelegateOf(original) is { } declared && TypeParameters.DelegateOf(parameter.Type) is { } used
+            ? (declared.ReturnType, used.ReturnType)
+            : (original, parameter.Type);
     }
 
-    private UnitValue OfReceiver(ITypeParameterSymbol type, GenericCall call) =>
-        SymbolEqualityComparer.Default.Equals(type, TypeParameters.Described(call.Method.ContainingType))
-            ? member.ValueOf(call.Receiver)
-            : UnitValue.Plain;
+    private static bool IsComparer(ITypeSymbol type) =>
+        type is INamedTypeSymbol { Name: "IComparer" or "IEqualityComparer", IsGenericType: true }
+        && type.ContainingNamespace.ToDisplayString() == "System.Collections.Generic";
+
+    private UnitValue? OfReceiver(ITypeParameterSymbol type, GenericCall call)
+    {
+        var containing = call.Method.ContainingType;
+        var definition = containing.OriginalDefinition;
+        if (call.Receiver is null || !TypeParameters.Among(TypeParameters.Arguments(definition, containing))(type))
+        {
+            return null;
+        }
+
+        var value = member.ValueOf(call.Receiver);
+        return TypeParameters.In(value, definition, containing)(type) ?? TypeParameters.Unsaid(value);
+    }
 
     /// <summary>The unit of a type parameter from the first <paramref name="count"/> arguments.</summary>
     private UnitValue UnitOf(ITypeParameterSymbol type, GenericCall call, int count)
     {
         if (type.TypeParameterKind == TypeParameterKind.Type && call.Receiver is not null)
         {
-            return OfReceiver(type, call);
+            return OfReceiver(type, call) ?? UnitValue.Plain;
         }
 
         var sources = call.Arguments.Take(count)
             .Where(argument => IsSource(argument, type))
-            .SelectMany(Sources)
+            .SelectMany(argument => Sources(argument, type))
             .Concat(Elements(call.Creation, type))
             .ToArray();
         return IsOfBaseLibrary(call.Method) || CannotCompute(call.Method, type)
@@ -414,16 +397,30 @@ internal sealed class GenericRules(MemberState member)
         return outermost is { Name: "System" };
     }
 
-    private IEnumerable<Operand> Sources(IArgumentOperation argument)
+    private IEnumerable<Operand> Sources(IArgumentOperation argument, ITypeParameterSymbol type)
     {
+        if (Giving(argument) is not var (original, used))
+        {
+            return [];
+        }
+
         // A declared parameter is held against its argument already, so it stands for itself.
         if (argument.Parameter is { } parameter && member.Declared.Of(parameter) is { } declared)
         {
-            return [Operand.Declared(declared, argument.Value, "parameter '" + parameter.Name + "'")];
+            var written = Operand.Declared(declared, argument.Value, "parameter '" + parameter.Name + "'");
+            return Parts(written, original, used, type);
         }
 
-        return CallRules.Passed(argument).Select(passed => member.OperandOf(passed));
+        return CallRules.Passed(argument).SelectMany(passed => Parts(member.OperandOf(passed), original, used, type));
     }
+
+    /// <summary>What an operand of this type has of a type parameter.</summary>
+    private static IEnumerable<Operand> Parts(Operand whole, ITypeSymbol original, ITypeSymbol used, ITypeParameterSymbol type) =>
+        TypeParameters.Take(whole.Value, original, used)
+            .Where(part => SymbolEqualityComparer.Default.Equals(part.Parameter, type))
+            .Select(part => part.Last
+                ? new Operand(part.Value, whole.Operation, whole.Name)
+                : new Operand(part.Value, whole.Operation, "the " + type.Name + " of " + whole.Name));
 
     /// <summary>What a collection initializer adds to the object being made.</summary>
     private IEnumerable<Operand> Elements(IObjectCreationOperation? creation, ITypeParameterSymbol type) =>

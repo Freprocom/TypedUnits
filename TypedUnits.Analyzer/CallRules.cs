@@ -29,19 +29,9 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         member.KeepExactUse(
             declared, parameter.OriginalDefinition.Type, parameter.Type, "parameter '" + parameter.Name + "'", argument);
         var (unit, name) = (declared, "parameter '" + parameter.Name + "'");
-        if (unit is null && Receiver(argument) is { } receiver
-            && TypeParameters.IsOfReceiver(parameter.OriginalDefinition.Type, parameter.Type, parameter.ContainingType))
+        if (unit is null && Receiver(argument) is { } receiver && OfReceiver(argument, parameter, receiver) is var (held, heldName))
         {
-            (unit, name) = (member.ValueOf(receiver), Operand.Quoted(receiver));
-
-            // What is passed as the receiver's type parameter goes into the receiver.
-            if (parameter.RefKind != RefKind.Out)
-            {
-                foreach (var passed in Passed(argument))
-                {
-                    member.OfferContents(receiver, member.ValueOf(passed));
-                }
-            }
+            (unit, name) = (held, heldName);
         }
 
         if (parameter.RefKind is RefKind.Out or RefKind.Ref)
@@ -64,6 +54,47 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// What a parameter whose type is made of the receiver's type parameters takes, and what a message calls that. What
+    /// is passed goes into the receiver. Null for other parameters.
+    /// </summary>
+    private (UnitValue Unit, string Name)? OfReceiver(IArgumentOperation argument, IParameterSymbol parameter, IOperation receiver)
+    {
+        var type = parameter.ContainingType;
+        var definition = type.OriginalDefinition;
+        var own = TypeParameters.Among(TypeParameters.Arguments(definition, type));
+        var declared = parameter.OriginalDefinition.Type;
+        if (!TypeParameters.Mentions(declared, parameter.Type, own))
+        {
+            return null;
+        }
+
+        var value = member.ValueOf(receiver);
+        var unit = TypeParameters.Build(declared, parameter.Type, TypeParameters.In(value, definition, type))
+            ?? TypeParameters.Unsaid(value);
+        var name = Operand.Quoted(receiver);
+        if (declared is ITypeParameterSymbol of
+            && !SymbolEqualityComparer.Default.Equals(of, TypeParameters.Described(type)))
+        {
+            name = "the " + of.Name + " of " + name;
+        }
+
+        // What is passed as the receiver's type parameter goes into the receiver.
+        if (parameter.RefKind != RefKind.Out)
+        {
+            foreach (var passed in Passed(argument))
+            {
+                var given = TypeParameters.In(member.ValueOf(passed), declared, parameter.Type);
+                if (TypeParameters.Build(definition, type, given) is { } contents)
+                {
+                    member.OfferContents(receiver, contents);
+                }
+            }
+        }
+
+        return (unit, name);
     }
 
     public UnitValue Invocation(IInvocationOperation invocation)
@@ -114,7 +145,8 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         }
 
         if (creation.Initializer is { } initializer
-            && Added(initializer).Select(added => member.OperandOf(added.Value)).ToArray() is { Length: > 0 } elements)
+            && Added(initializer).Where(added => added.IsElement).Select(added => member.OperandOf(added.Value)).ToArray()
+                is { Length: > 0 } elements)
         {
             return member.Checks.Choose(elements);
         }
@@ -124,9 +156,11 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
     /// <summary>
     /// The values a collection initializer adds, each with the type parameter it is added as, if it has one: by an
-    /// <c>Add</c> call, or by an indexer as in <c>[key] = value</c>.
+    /// <c>Add</c> call, or by an indexer as in <c>[key] = value</c>. An element is what the collection is one of, not
+    /// what it is found by, as a key is.
     /// </summary>
-    public static IEnumerable<(IOperation Value, ITypeParameterSymbol? Type)> Added(IObjectOrCollectionInitializerOperation initializer)
+    public static IEnumerable<(IOperation Value, ITypeParameterSymbol? Type, bool IsElement)> Added(
+        IObjectOrCollectionInitializerOperation initializer)
     {
         foreach (var added in initializer.Initializers)
         {
@@ -138,15 +172,27 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
                     var type = argument.Parameter is { } parameter
                         ? TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type)
                         : null;
-                    if (described is null ? add.Arguments.Length == ArgumentsOfAnElement : SymbolEqualityComparer.Default.Equals(type, described))
+                    var element = described is null
+                        ? add.Arguments.Length == ArgumentsOfAnElement
+                        : SymbolEqualityComparer.Default.Equals(type, described);
+                    if (element || type is not null)
                     {
-                        yield return (argument.Value, type);
+                        yield return (argument.Value, type, element);
                     }
                 }
             }
             else if (added is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.IsIndexer: true } indexer } assignment)
             {
-                yield return (assignment.Value, TypeParameters.Described(indexer.Property.OriginalDefinition.Type, indexer.Property.Type));
+                foreach (var argument in indexer.Arguments)
+                {
+                    if (argument.Parameter is { } parameter
+                        && TypeParameters.Described(parameter.OriginalDefinition.Type, parameter.Type) is { } type)
+                    {
+                        yield return (argument.Value, type, false);
+                    }
+                }
+
+                yield return (assignment.Value, TypeParameters.Described(indexer.Property.OriginalDefinition.Type, indexer.Property.Type), true);
             }
         }
     }

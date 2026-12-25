@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 
@@ -41,6 +44,167 @@ internal static class TypeParameters
                     return null;
             }
         }
+    }
+
+    /// <summary>
+    /// The type arguments of a type that can hold numbers, each as declared and as used: the element of an array or of a
+    /// collection nested in a generic type, or the arguments of a generic type that isn't a delegate.
+    /// </summary>
+    public static IReadOnlyList<(ITypeSymbol Original, ITypeSymbol Used)> Arguments(ITypeSymbol original, ITypeSymbol used) =>
+        (original, used) switch
+        {
+            (IArrayTypeSymbol array, IArrayTypeSymbol made) => [(array.ElementType, made.ElementType)],
+            (INamedTypeSymbol named, INamedTypeSymbol { IsGenericType: true, TypeArguments.IsEmpty: true } made)
+                when ElementOf(named) is { } listed && ElementOf(made) is { } element && Numbers.CanHold(element) =>
+                [(listed, element)],
+            (INamedTypeSymbol { TypeKind: not TypeKind.Delegate } named, INamedTypeSymbol made) => named.TypeArguments
+                .Zip(made.TypeArguments, (first, second) => (Original: first, Used: second))
+                .Where(argument => Numbers.CanHold(argument.Used))
+                .ToArray(),
+            _ => [],
+        };
+
+    /// <summary>Whether a type parameter is one of those that stand for these arguments.</summary>
+    public static Func<ITypeParameterSymbol, bool> Among(IReadOnlyList<(ITypeSymbol Original, ITypeSymbol Used)> arguments) =>
+        parameter => arguments.Any(argument => SymbolEqualityComparer.Default.Equals(argument.Original, parameter));
+
+    /// <summary>Whether one of these type parameters stands somewhere for numbers of a type.</summary>
+    public static bool Mentions(ITypeSymbol original, ITypeSymbol used, Func<ITypeParameterSymbol, bool> wanted) =>
+        (original, used) switch
+        {
+            (ITypeParameterSymbol parameter, _) => Numbers.CanHold(used) && wanted(parameter),
+            (INamedTypeSymbol { IsTupleType: true } tuple, INamedTypeSymbol { IsTupleType: true } made) => tuple.TupleElements
+                .Zip(made.TupleElements, (first, second) => Mentions(first.Type, second.Type, wanted))
+                .Any(found => found),
+            _ => Arguments(original, used).Any(argument => Mentions(argument.Original, argument.Used, wanted)),
+        };
+
+    /// <summary>
+    /// The value of a type, from the values of its type parameters. Null where <paramref name="of"/> says nothing about
+    /// any of them.
+    /// </summary>
+    public static UnitValue? Build(ITypeSymbol original, ITypeSymbol used, Func<ITypeParameterSymbol, UnitValue?> of)
+    {
+        if (original is ITypeParameterSymbol parameter)
+        {
+            return Numbers.CanHold(used) ? of(parameter) : null;
+        }
+
+        if (original is INamedTypeSymbol { IsTupleType: true } tuple && used is INamedTypeSymbol { IsTupleType: true } made)
+        {
+            var elements = tuple.TupleElements
+                .Zip(made.TupleElements, (first, second) => Build(first.Type, second.Type, of))
+                .ToArray();
+            return elements.All(element => element is null)
+                ? null
+                : UnitValue.Group(elements.Select((element, i) => (ElementUnits.Name(i), element ?? UnitValue.Plain)).ToArray());
+        }
+
+        var values = Arguments(original, used).Select(argument => Build(argument.Original, argument.Used, of)).ToArray();
+        // A type with one type argument of numbers is what that one is.
+        if (values.All(value => value is null) || values.Length == 1)
+        {
+            return values.FirstOrDefault();
+        }
+
+        var beside = values.Take(values.Length - 1)
+            .Select((value, position) => (Position: position, Value: value))
+            .Where(one => one.Value is not null)
+            .ToImmutableSortedDictionary(one => one.Position, one => one.Value!);
+
+        // Where only what is beside it is given, the last one says nothing, as a constant does.
+        return UnitValue.Layered(values[values.Length - 1] ?? UnitValue.Constant, beside);
+    }
+
+    /// <summary>
+    /// What a value of a type says about each type parameter in it, and whether that is of the last type argument of
+    /// numbers all the way down. Nothing is said about another one where the value has nothing beside it.
+    /// </summary>
+    public static IEnumerable<(ITypeParameterSymbol Parameter, UnitValue Value, bool Last)> Take(
+        UnitValue value,
+        ITypeSymbol original,
+        ITypeSymbol used)
+    {
+        var pending = new Stack<(UnitValue Value, ITypeSymbol Original, ITypeSymbol Used, bool Last)>();
+        pending.Push((value, original, used, true));
+        while (pending.Count > 0)
+        {
+            var (part, declared, made, last) = pending.Pop();
+            if (declared is ITypeParameterSymbol parameter)
+            {
+                if (Numbers.CanHold(made))
+                {
+                    yield return (parameter, part, last);
+                }
+            }
+            else if (declared is INamedTypeSymbol { IsTupleType: true } tuple && made is INamedTypeSymbol { IsTupleType: true } tupled)
+            {
+                for (var i = tuple.TupleElements.Length - 1; i >= 0; i--)
+                {
+                    var element = part.Kind == UnitKind.Grouped ? part.Part(ElementUnits.Name(i)) : part;
+                    pending.Push((element, tuple.TupleElements[i].Type, tupled.TupleElements[i].Type, last));
+                }
+            }
+            else if (Arguments(declared, made) is { Count: > 0 } arguments)
+            {
+                var end = arguments.Count - 1;
+                pending.Push((arguments.Count == 1 ? part : part.Main, arguments[end].Original, arguments[end].Used, last));
+                for (var position = end - 1; position >= 0; position--)
+                {
+                    if (part.Slot(position) is { } beside)
+                    {
+                        pending.Push((beside, arguments[position].Original, arguments[position].Used, false));
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>The values that a value of a type gives to the type parameters in it, one for each.</summary>
+    public static Func<ITypeParameterSymbol, UnitValue?> In(UnitValue value, ITypeSymbol original, ITypeSymbol used)
+    {
+        var values = new Dictionary<ITypeParameterSymbol, UnitValue>(SymbolEqualityComparer.Default);
+        foreach (var (parameter, part, _) in Take(value, original, used))
+        {
+            values[parameter] = values.TryGetValue(parameter, out var held) ? held.Merge(part) : part;
+        }
+
+        return parameter => values.TryGetValue(parameter, out var own) ? own : null;
+    }
+
+    /// <summary>
+    /// What is read of a value where nothing is said about what is read: of a constant or of a reported mix more of the
+    /// same, otherwise a number without a unit.
+    /// </summary>
+    public static UnitValue Unsaid(UnitValue value) => value.Kind switch
+    {
+        UnitKind.Constant => UnitValue.Constant,
+        UnitKind.Failed => UnitValue.Failed,
+        _ => UnitValue.Plain,
+    };
+
+    /// <summary>
+    /// A value of one type as it is seen as a type that it derives from or implements: a grouping that is listed as its
+    /// elements has nothing beside them.
+    /// </summary>
+    public static UnitValue Seen(UnitValue value, ITypeSymbol? from, ITypeSymbol? into)
+    {
+        if (!value.IsLayered || from is not INamedTypeSymbol source || into is not INamedTypeSymbol target
+            || SymbolEqualityComparer.Default.Equals(source.OriginalDefinition, target.OriginalDefinition))
+        {
+            return value;
+        }
+
+        var definition = source.OriginalDefinition;
+        var bases = new List<INamedTypeSymbol>(definition.AllInterfaces);
+        for (var current = definition.BaseType; current is not null; current = current.BaseType)
+        {
+            bases.Add(current);
+        }
+
+        var view = bases.FirstOrDefault(
+            type => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, target.OriginalDefinition));
+        return view is null ? value : Build(view, target, In(value, definition, source)) ?? Unsaid(value);
     }
 
     /// <summary>What a type lists when it is enumerated, if it can be.</summary>

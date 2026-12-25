@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -57,6 +58,17 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
 
     private UnitValue Agree(IReadOnlyList<Operand> operands, IOperation? at, bool choosing)
     {
+        if (operands.Any(operand => operand.Value.IsLayered))
+        {
+            var last = Agree(operands.Select(Main).ToArray(), at, choosing);
+            return UnitValue.Layered(last, operands.SelectMany(operand => operand.Value.Beside.Keys).Distinct().ToImmutableSortedDictionary(
+                position => position,
+                position => Agree(
+                    operands.Where(operand => operand.Value.Slot(position) is not null).Select(operand => Beside(operand, position)).ToArray(),
+                    at,
+                    choosing)));
+        }
+
         // A sum has the unit of its parts, so one part with a unit is enough, whatever the others turn out to be.
         var reference = operands.FirstOrDefault(operand => operand.Value.IsKnown);
         if (reference.Operation is null)
@@ -100,6 +112,20 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
     /// </summary>
     public bool Require(Operand value, Operand target, IOperation at)
     {
+        if (target.Value.IsLayered)
+        {
+            var whole = Require(Main(value), Main(target), at);
+            foreach (var position in target.Value.Beside.Keys)
+            {
+                if (value.Value.Slot(position) is not null)
+                {
+                    whole &= Require(Beside(value, position), Beside(target, position), at);
+                }
+            }
+
+            return whole;
+        }
+
         if (target.Value.Kind == UnitKind.Grouped)
         {
             return target.Value.IsDeclaredGroup ? RequireElements(value, target, at) : RequireParts(value, target, at);
@@ -185,7 +211,8 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
         IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
         IArrayInitializerOperation initializer => initializer.ElementValues,
         ICollectionExpressionOperation collection => collection.Elements,
-        IObjectCreationOperation { Initializer: { } initializer } => CallRules.Added(initializer).Select(added => added.Value),
+        IObjectCreationOperation { Initializer: { } initializer } =>
+            CallRules.Added(initializer).Where(added => added.IsElement).Select(added => added.Value),
         _ => [],
     };
 
@@ -265,6 +292,14 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
 
         return fits;
     }
+
+    private static Operand Main(Operand whole) => new(whole.Value.Main, whole.Operation, whole.Name);
+
+    /// <summary>What is beside an operand's value at this position, which it has something to say about.</summary>
+    private static Operand Beside(Operand whole, int position) => new(
+        whole.Value.Slot(position)!,
+        whole.Operation,
+        "type argument " + (position + 1).ToString(CultureInfo.InvariantCulture) + " of " + whole.Name);
 
     private static string PartName(IOperation whole, string part) => "'" + TextOf(whole) + "." + part + "'";
 

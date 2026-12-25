@@ -131,7 +131,7 @@ internal sealed class LocalUnits
         }
         else if (value.CarriesUnits || (value.Kind == UnitKind.Failed && local.IsPending))
         {
-            local.Value = local.Unranged ? value.WithoutRange() : value;
+            local.Value = Kept(local, value);
             _changed = true;
         }
     }
@@ -265,7 +265,7 @@ internal sealed class LocalUnits
         }
         else if (value.CarriesUnits)
         {
-            Set(local, local.Unranged ? value.WithoutRange() : value);
+            Set(local, Kept(local, value));
         }
 
         if (_counted)
@@ -276,7 +276,13 @@ internal sealed class LocalUnits
 
     /// <summary>A local that is written again has a range that covers everything written to it.</summary>
     private void Join(Local local, UnitValue value) =>
-        Set(local, local.Value.Join(local.Unranged ? value.WithoutRange() : value));
+        Set(local, local.Value.Merge(local.Unranged ? value.WithoutRange() : value));
+
+    private static UnitValue Kept(Local local, UnitValue value)
+    {
+        var kept = local.Unranged ? value.WithoutRange() : value;
+        return local.StaysConstant ? kept : kept.Held();
+    }
 
     private void Set(Local local, UnitValue value)
     {

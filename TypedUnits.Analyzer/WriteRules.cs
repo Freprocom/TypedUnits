@@ -98,9 +98,10 @@ internal sealed class WriteRules(MemberState member)
                 ? targets.Elements.Select(_ => (value, (ITypeSymbol?)null)).ToArray()
                 : source is ITupleOperation tuple
                 ? tuple.Elements.Select(element => (member.OperandOf(element), element.Type)).ToArray()
-                : value.Value.Kind == UnitKind.Grouped ? PartsOfGroup(value, targets.Elements.Length)
+                : PartsOfObject(value, valueType, targets.Elements.Length)
+                ?? (value.Value.Kind == UnitKind.Grouped ? PartsOfGroup(value, targets.Elements.Length)
                 : value.Value.IsKnown && valueType is INamedTypeSymbol { IsTupleType: true } known ? PartsOfKnown(value, known)
-                : PartsOfPair(value, valueType);
+                : []);
             for (var i = parts.Length - 1; i >= 0; i--)
             {
                 pairs.Push((targets.Elements[i], parts[i].Item1, parts[i].Item2));
@@ -119,17 +120,27 @@ internal sealed class WriteRules(MemberState member)
             .Select(element => (new Operand(Numbers.CanHold(element.Type) ? tuple.Value : UnitValue.Plain, tuple.Operation), (ITypeSymbol?)element.Type))
             .ToArray();
 
-    /// <summary>The unit of a key and value pair is that of the one its numbers are in; the other has none.</summary>
-    private static (Operand, ITypeSymbol?)[] PartsOfPair(Operand pair, ITypeSymbol? type)
+    /// <summary>
+    /// The parts that a <c>Deconstruct</c> of the type gives, as a key and value pair has one: each with what the object
+    /// has of its type. Null for a type without one.
+    /// </summary>
+    private static (Operand, ITypeSymbol?)[]? PartsOfObject(Operand whole, ITypeSymbol? type, int count)
     {
-        if (type is not INamedTypeSymbol { Name: "KeyValuePair", IsGenericType: true } named
-            || TypeParameters.Described(named) is not { } described)
+        var deconstruct = (type as INamedTypeSymbol)?.GetMembers("Deconstruct")
+            .OfType<IMethodSymbol>()
+            .FirstOrDefault(method => method.Parameters.Length == count);
+        if (type is not INamedTypeSymbol named || deconstruct is null)
         {
-            return [];
+            return null;
         }
 
-        return named.TypeArguments
-            .Select((part, i) => (new Operand(i == described.Ordinal ? pair.Value : UnitValue.Plain, pair.Operation), (ITypeSymbol?)part))
+        var of = TypeParameters.In(whole.Value, named.OriginalDefinition, named);
+        return deconstruct.Parameters
+            .Select(parameter => (
+                new Operand(
+                    TypeParameters.Build(parameter.OriginalDefinition.Type, parameter.Type, of) ?? TypeParameters.Unsaid(whole.Value),
+                    whole.Operation),
+                (ITypeSymbol?)parameter.Type))
             .ToArray();
     }
 
@@ -188,6 +199,13 @@ internal sealed class WriteRules(MemberState member)
         // An array is read through a conversion to the untyped IEnumerable.
         var collection = loop.Collection is IConversionOperation { IsImplicit: true } conversion ? conversion.Operand : loop.Collection;
         var elements = member.ValueOf(collection);
+        if (collection.Type is INamedTypeSymbol keyed && elements.IsLayered)
+        {
+            var listed = keyed.AllInterfaces.FirstOrDefault(
+                type => type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+            elements = TypeParameters.Seen(elements, keyed, listed);
+        }
+
         if (loop.LoopControlVariable is IVariableDeclaratorOperation declarator)
         {
             // foreach converts each element to the type the variable is declared with.
@@ -315,12 +333,20 @@ internal sealed class WriteRules(MemberState member)
         // A write to an element is a write to what the container holds.
         if (Container(target) is { } container)
         {
-            member.OfferContents(container, value);
+            member.OfferContents(container, target is IPropertyReferenceOperation { Property: var indexer } ? Into(indexer, value) : value);
         }
         else
         {
             member.Offer(target, value);
         }
+    }
+
+    /// <summary>What a write to an element of this indexer gives the object: nothing beside its values.</summary>
+    private static UnitValue Into(IPropertySymbol indexer, UnitValue value)
+    {
+        var type = indexer.ContainingType;
+        var of = TypeParameters.In(value, indexer.OriginalDefinition.Type, indexer.Type);
+        return TypeParameters.Build(type.OriginalDefinition, type, of) ?? value;
     }
 
     /// <summary>What holds the numbers that a write to an element goes into.</summary>

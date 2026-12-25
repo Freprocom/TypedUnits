@@ -38,10 +38,19 @@ internal sealed class ReferenceRules(MemberState member)
     }
 
     /// <summary>A member of a generic object that is what the object was made for has the object's unit.</summary>
-    private UnitValue OfObject(IOperation? instance, ITypeSymbol originalType, ITypeSymbol type, INamedTypeSymbol containingType) =>
-        instance is not null && TypeParameters.IsOfReceiver(originalType, type, containingType)
-            ? member.ValueOf(instance)
-            : UnitValue.Plain;
+    private UnitValue OfObject(IOperation? instance, ITypeSymbol originalType, ITypeSymbol type, INamedTypeSymbol containingType)
+    {
+        var definition = containingType.OriginalDefinition;
+        var own = TypeParameters.Among(TypeParameters.Arguments(definition, containingType));
+        if (instance is null || !TypeParameters.Mentions(originalType, type, own))
+        {
+            return UnitValue.Plain;
+        }
+
+        var held = member.ValueOf(instance);
+        return TypeParameters.Build(originalType, type, TypeParameters.In(held, definition, containingType))
+            ?? TypeParameters.Unsaid(held);
+    }
 
     public UnitValue Property(IPropertyReferenceOperation reference)
     {
