@@ -41,7 +41,69 @@ internal sealed class DeclaredUnits
     private UnitValue? Own(IFieldSymbol field) =>
         FromAttributes(field, field.GetAttributes(), field.OriginalDefinition.Type, "field '" + Qualified(field) + "'");
 
-    private UnitValue? ReadProperty(IPropertySymbol property) => Inherited(Chain(property), property.OriginalDefinition.Type);
+    private UnitValue? ReadProperty(IPropertySymbol property) =>
+        Inherited(Chain(property), property.OriginalDefinition.Type) ?? OfAccessors(property);
+
+    /// <summary>A property without a unit but with one on an accessor of it, or of what it overrides, fits everything.</summary>
+    private UnitValue? OfAccessors(IPropertySymbol property)
+    {
+        UnitValue? result = null;
+        for (var current = property; current is not null; current = current.OverriddenProperty)
+        {
+            foreach (var (_, place, why) in OnAccessors(current))
+            {
+                result = UnitValue.Failed;
+                if (!IsInSource(current))
+                {
+                    _unreadable.TryAdd((place + " of " + current.ContainingAssembly.Name, why), true);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The units written on the accessors of a property or event, where none is read.</summary>
+    public IEnumerable<(AttributeData Unit, string Place, string Why)> OnAccessors(ISymbol member)
+    {
+        var (kind, accessors, why) = member switch
+        {
+            IPropertySymbol { IsIndexer: true } indexer => (
+                "indexer", new[] { ("get", indexer.GetMethod), ("set", indexer.SetMethod) }, "write it on the indexer"),
+            IPropertySymbol property => (
+                "property", new[] { ("get", property.GetMethod), ("set", property.SetMethod) }, "write it on the property"),
+            IEventSymbol raised => (
+                "event",
+                new[] { ("add", raised.AddMethod), ("remove", raised.RemoveMethod) },
+                "an event takes no unit, but the parameters of a delegate do"),
+            _ => ("", [], ""),
+        };
+        foreach (var (name, accessor) in accessors)
+        {
+            if (accessor is null)
+            {
+                continue;
+            }
+
+            var of = " of the " + name + " accessor of " + kind + " '" + Qualified(member) + "'";
+            foreach (var unit in Units(accessor.GetReturnTypeAttributes()))
+            {
+                yield return (unit, "the return value" + of, why);
+            }
+
+            // The other parameters are the indexer's own.
+            if (accessor.MethodKind != MethodKind.PropertyGet)
+            {
+                foreach (var unit in Units(accessor.Parameters[accessor.Parameters.Length - 1].GetAttributes()))
+                {
+                    yield return (unit, "the value" + of, why);
+                }
+            }
+        }
+    }
+
+    private IEnumerable<AttributeData> Units(ImmutableArray<AttributeData> attributes) =>
+        attributes.Where(attribute => _symbols.IsUnit(attribute.AttributeClass));
 
     private IEnumerable<UnitValue?> Chain(IPropertySymbol property)
     {

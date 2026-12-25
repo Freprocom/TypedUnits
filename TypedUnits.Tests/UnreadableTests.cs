@@ -76,6 +76,144 @@ public sealed class UnreadableTests
         """);
 
     [Fact]
+    public Task UnitsOnAccessors() => Analysis.CheckAsync("""
+        class C
+        {
+            int Got
+            {
+                [return: Metre] // TU0010
+                get => 0;
+            }
+
+            int Set
+            {
+                get => 0;
+                [param: Metre] // TU0010
+                set { }
+            }
+
+            int Initialised
+            {
+                get;
+                [param: Metre] // TU0010
+                init;
+            }
+
+            int Returned
+            {
+                get => 0;
+                [return: Metre] // TU0010
+                set { }
+            }
+
+            int this[int i]
+            {
+                [return: Metre] // TU0010
+                get => i;
+                [param: Metre] // TU0010
+                set { }
+            }
+
+            [Metre] int Both
+            {
+                [return: Second] // TU0010
+                get => 0;
+            }
+
+            event Action<int> Changed
+            {
+                [param: Metre] // TU0010
+                add { }
+                [return: Metre] // TU0010
+                remove { }
+            }
+
+            [param: Metre] // TU0010
+            event Action<int>? Kept;
+
+            static void Take([Metre] int metres) { }
+            static void Time([Second] int seconds) { }
+
+            void M()
+            {
+                Take(Got);
+                Take(Set);
+                Take(Initialised);
+                Take(Returned);
+                Take(this[0]);
+                Take(Both);
+                Time(Both); // TU0001
+                Kept?.Invoke(1);
+            }
+        }
+
+        class Derived : Base
+        {
+            public override int Length => 0;
+
+            static void Take([Metre] int metres) { }
+
+            void M() => Take(Length);
+        }
+
+        class Base
+        {
+            public virtual int Length
+            {
+                [return: Metre] // TU0010
+                get => 0;
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task AccessorMessagesSayWhereToWriteTheUnit()
+    {
+        var all = await Analysis.DiagnoseAsync("""
+            class C
+            {
+                int P { [return: Metre] get => 0; }
+                int this[int i] { get => i; [param: Metre] set { } }
+                event Action<int> E { [param: Metre] add { } remove { } }
+            }
+            """);
+
+        Assert.Equal(
+            [
+                "The unit on the return value of the get accessor of property 'C.P' can't be read: write it on the property",
+                "The unit on the value of the set accessor of indexer 'C.this[]' can't be read: write it on the indexer",
+                "The unit on the value of the add accessor of event 'C.E' can't be read: an event takes no unit, but the parameters of a delegate do",
+            ],
+            all.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start)
+                .Select(diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)));
+    }
+
+    [Fact]
+    public async Task AnAccessorInAReferencedAssembly()
+    {
+        var library = Analysis.Library("Scales", """
+            public sealed class Gram : TypedUnits.Unit;
+
+            public static class Scale
+            {
+                public static int Held { [return: Gram] get => 0; }
+            }
+            """);
+        var all = await Analysis.DiagnoseAsync(
+            """
+            class C
+            {
+                void M([Metre] int m) => m = Scale.Held + Scale.Held;
+            }
+            """,
+            library);
+
+        Assert.Equal(
+            "The unit on the return value of the get accessor of property 'Scale.Held' of Scales can't be read: write it on the property",
+            Assert.Single(all).GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public async Task MessagesNameThePlace()
     {
         var all = await Analysis.DiagnoseAsync("""

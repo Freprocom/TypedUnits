@@ -20,6 +20,7 @@ internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declar
         start.RegisterSymbolAction(rules.Field, SymbolKind.Field);
         start.RegisterSymbolAction(rules.Property, SymbolKind.Property);
         start.RegisterSymbolAction(rules.Method, SymbolKind.Method);
+        start.RegisterSymbolAction(rules.Event, SymbolKind.Event);
         start.RegisterSymbolAction(rules.Type, SymbolKind.NamedType);
     }
 
@@ -48,11 +49,15 @@ internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declar
         "parameter '" + parameter.Name + "'"));
 
     private IEnumerable<Diagnostic> Readable(ImmutableArray<AttributeData> attributes, ITypeSymbol type, string description) =>
-        ElementUnits.Read(symbols, attributes, type, description).Unreadable.Select(unreadable => Diagnostic.Create(
-            Diagnostics.Unreadable,
-            unreadable.Unit.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
-            unreadable.Place,
-            unreadable.Why));
+        ElementUnits.Read(symbols, attributes, type, description).Unreadable.Select(Reported);
+
+    private static Diagnostic Reported((AttributeData Unit, string Place, string Why) unreadable) => Diagnostic.Create(
+        Diagnostics.Unreadable,
+        unreadable.Unit.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+        unreadable.Place,
+        unreadable.Why);
+
+    private void Event(SymbolAnalysisContext context) => Report(context, declared.OnAccessors(context.Symbol).Select(Reported));
 
     private void Field(SymbolAnalysisContext context)
     {
@@ -68,6 +73,7 @@ internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declar
     {
         var property = (IPropertySymbol)context.Symbol;
         Report(context, property.Parameters.SelectMany(Parameter));
+        Report(context, declared.OnAccessors(property).Select(Reported));
         Report(context, Readable(property.GetAttributes(), property.Type, "property '" + Qualified(property) + "'"));
 
         // The property of a record's positional parameter is reported on the parameter.
