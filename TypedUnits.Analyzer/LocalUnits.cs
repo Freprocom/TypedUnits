@@ -12,9 +12,6 @@ namespace TypedUnits.Analyzer;
 /// </summary>
 internal sealed class LocalUnits
 {
-    /// <summary>Of locals that are written from each other, this many take their unit first.</summary>
-    private const int FirstOfACircle = 1;
-
     private readonly Dictionary<ISymbol, Local> _locals = new(SymbolEqualityComparer.Default);
     private readonly List<Local> _inSourceOrder = [];
     private readonly Dictionary<ISymbol, List<ISymbol>> _aliased = new(SymbolEqualityComparer.Default);
@@ -229,16 +226,9 @@ internal sealed class LocalUnits
         var open = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain).ToArray();
         var wanting = open.Where(local => local.MayTake).ToArray();
 
-        // One that was written from another waits for that one, so that it gets what the other takes.
-        var waiting = new HashSet<Local>(wanting);
-        var free = wanting.Where(local => !local.Value.Main.Sources.Any(source => source != local && waiting.Contains(source))).ToArray();
-        foreach (var local in free.Length > 0 ? free : wanting.OrderBy(local => local.WantedAt).Take(FirstOfACircle).ToArray())
-        {
-            local.Take();
-        }
-
         if (wanting.Length > 0)
         {
+            TakeUnits(wanting);
             return true;
         }
 
@@ -250,6 +240,20 @@ internal sealed class LocalUnits
         }
 
         return computed.Length > 0;
+    }
+
+    /// <summary>
+    /// One that was written from another waits for that one, so that it gets what the other takes. Of locals that are
+    /// written from each other, the one asked first in the source takes its unit first.
+    /// </summary>
+    private static void TakeUnits(Local[] wanting)
+    {
+        var waiting = new HashSet<Local>(wanting);
+        var free = wanting.Where(local => !local.Value.Main.Sources.Any(source => source != local && waiting.Contains(source))).ToArray();
+        foreach (var local in free.Length > 0 ? free : [wanting.OrderBy(local => local.WantedAt).First()])
+        {
+            local.Take();
+        }
     }
 
     /// <summary>

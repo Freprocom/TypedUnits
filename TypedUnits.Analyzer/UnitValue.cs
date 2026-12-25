@@ -44,7 +44,7 @@ internal sealed class UnitValue
     public static readonly UnitValue Pending = new(UnitKind.Pending, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
 
     /// <summary>A number without a unit that was computed from numbers without a unit yet.</summary>
-    public static readonly UnitValue Computed = new(UnitKind.Plain, UnitProduct.Empty, ImmutableArray<Origin>.Empty) { IsFromOpen = true };
+    public static readonly UnitValue Computed = new(UnitKind.Plain, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
 
     public static readonly UnitValue Open = new(UnitKind.Open, UnitProduct.Empty, ImmutableArray<Origin>.Empty);
 
@@ -65,7 +65,8 @@ internal sealed class UnitValue
 
     public ImmutableArray<Origin> Origins { get; }
 
-    public bool IsFromOpen { get; private set; }
+    /// <summary>Whether this is <see cref="Computed"/>.</summary>
+    public bool IsFromOpen => ReferenceEquals(this, Computed);
 
     /// <summary>The locals that a number without a unit yet comes from. They take the unit that it takes.</summary>
     public ImmutableArray<LocalUnits.Local> Sources { get; private set; } = ImmutableArray<LocalUnits.Local>.Empty;
