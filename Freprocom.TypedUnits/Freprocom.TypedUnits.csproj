@@ -11,5 +11,6 @@
   <ItemGroup>
     <ProjectReference Include="../Freprocom.TypedUnits.Analyzer/Freprocom.TypedUnits.Analyzer.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <None Include="../Freprocom.TypedUnits.Analyzer/bin/$(Configuration)/netstandard2.0/Freprocom.TypedUnits.Analyzer.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="../LICENSE" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
 </Project>
