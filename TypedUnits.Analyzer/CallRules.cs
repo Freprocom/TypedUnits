@@ -448,8 +448,12 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var method = invocation.TargetMethod;
         if (method.GetReturnTypeAttributes().Any(attribute => member.Symbols.IsSame(attribute.AttributeClass)))
         {
+            // With only constants passed, the method is a parser that has a fallback: its number has no unit yet. The
+            // elements of a tuple may be of different units, so a tuple isn't one.
+            var result = shared.Kind == UnitKind.Constant && Numbers.TupleIn(method.ReturnType) is null ? UnitValue.Open : shared;
+
             // What the method makes of its arguments is unknown, so their range isn't the result's.
-            return shared.WithoutRange();
+            return result.WithoutRange().Through(method.ReturnType);
         }
 
         return member.Declared.OfReturn(method) ?? UnitValue.Plain;

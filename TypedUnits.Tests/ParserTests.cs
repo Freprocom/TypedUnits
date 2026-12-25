@@ -203,6 +203,54 @@ public sealed class ParserTests
         """);
 
     [Fact]
+    public Task WithAFallbackWithoutAUnitItsResultHasNoneYet() => Analysis.CheckAsync("""
+        using System.Globalization;
+
+        sealed class Usd : Unit;
+        sealed class Eur : Unit;
+
+        class C
+        {
+            [Usd] decimal fee;
+            [Eur] decimal tax;
+
+            [return: Same] static decimal Value(string s) => decimal.Parse(s, CultureInfo.InvariantCulture);
+
+            [return: Same] static decimal Number(string s, [Same] decimal fallback) =>
+                decimal.TryParse(s, out var seen) ? seen : fallback;
+
+            [return: Same] static (decimal, decimal) Pair([Same] decimal value) => (value, 0);
+
+            void M(string s, [Usd] decimal usd, decimal own)
+            {
+                fee = Number(s, 5m);
+                tax = Number(s, 0);
+                fee = Number(s, Value(s));
+                fee = Number(s, Number(s, 1));
+
+                var literal = Number(s, 5m);
+                fee = literal;
+                tax = literal; // TU0001
+
+                var read = Value(s);
+                var either = Number(s, read);
+                fee = either;
+                tax = read; // TU0001
+
+                fee = Number(s, usd);
+                tax = Number(s, usd); // TU0001
+                var said = Number(s, usd);
+                tax = said; // TU0001
+
+                fee = Number(s, own); // TU0002
+
+                var pair = Pair(1);
+                fee = pair.Item1; // TU0002
+            }
+        }
+        """);
+
+    [Fact]
     public Task WithSameParametersItStaysAsItWas() => Analysis.CheckAsync("""
         sealed class Usd : Unit;
         sealed class Eur : Unit;
