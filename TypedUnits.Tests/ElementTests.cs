@@ -229,7 +229,7 @@ public sealed class ElementTests
                 [return: Gram(Element = "Net")]
                 (decimal Net, int Count) Local() => (seconds, 1); // TU0001
 
-                var lambda = [return: Gram(Element = "Net")] () => (seconds, 1); // TU0001
+                var lambda = [return: Gram(Element = "Net")] (decimal Net, int Count) () => (seconds, 1); // TU0001
             }
         }
         """);

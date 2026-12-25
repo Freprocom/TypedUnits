@@ -93,7 +93,11 @@ internal sealed class WriteRules(MemberState member)
             }
 
             var source = OperationTree.WithoutConversions(value.Operation);
-            var parts = source is ITupleOperation tuple
+
+            // What is taken out of a reported mistake is quiet as well.
+            var parts = value.Value.Kind == UnitKind.Failed && source is not ITupleOperation
+                ? targets.Elements.Select(_ => (value, (ITypeSymbol?)null)).ToArray()
+                : source is ITupleOperation tuple
                 ? tuple.Elements.Select(element => (member.OperandOf(element), element.Type)).ToArray()
                 : value.Value.Kind == UnitKind.Grouped ? PartsOfGroup(value, targets.Elements.Length)
                 : value.Value.IsKnown && valueType is INamedTypeSymbol { IsTupleType: true } known ? PartsOfKnown(value, known)

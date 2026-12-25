@@ -79,4 +79,22 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    public static readonly DiagnosticDescriptor Unreadable = new(
+        "TU0010",
+        "A declared unit can't be read",
+        "The unit on {0} can't be read: {1}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>The same for a declaration of another assembly, which is reported when the compilation ends.</summary>
+    public static readonly DiagnosticDescriptor UnreadableReference = new(
+        "TU0010",
+        "A declared unit can't be read",
+        "The unit on {0} can't be read: {1}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
 }

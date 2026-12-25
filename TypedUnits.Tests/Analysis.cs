@@ -46,8 +46,8 @@ internal static partial class Analysis
     /// <summary>The same for a whole program, which declares everything it uses itself.</summary>
     public static Task CheckProgramAsync(string source) => CheckAsync([("Program.cs", source)], []);
 
-    public static Task<ImmutableArray<Diagnostic>> DiagnoseAsync(string source) =>
-        DiagnoseAsync([("Prelude.cs", Prelude), ("Test.cs", source)], []);
+    public static Task<ImmutableArray<Diagnostic>> DiagnoseAsync(string source, params MetadataReference[] libraries) =>
+        DiagnoseAsync([("Prelude.cs", Prelude), ("Test.cs", source)], libraries);
 
     private static async Task CheckAsync((string Path, string Source)[] files, MetadataReference[] libraries)
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -17,10 +18,63 @@ internal static class ElementUnits
         attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Element").Value.Value as string;
 
     /// <summary>
-    /// Where in the tuples of a type an element is: the index at each level of a name with dots. Null if the type has
-    /// no such element.
+    /// What the unit attributes of one declaration say: each with the element it is for, or with an empty path for the
+    /// whole. And what can't be read: the attribute, the place and what is wrong there.
     /// </summary>
-    public static int[]? Path(ITypeSymbol type, string name)
+    public static (List<(AttributeData Unit, int[] Path, string Place)> Read, List<(AttributeData Unit, string Place, string Why)> Unreadable) Read(
+        UnitSymbols symbols,
+        ImmutableArray<AttributeData> attributes,
+        ITypeSymbol type,
+        string description)
+    {
+        var units = attributes.Where(attribute => symbols.IsUnit(attribute.AttributeClass)).ToArray();
+        var byElement = units.Any(attribute => Named(attribute) is not null);
+        var read = new List<(AttributeData Unit, int[] Path, string Place)>();
+        var unreadable = new List<(AttributeData, string, string)>();
+        foreach (var unit in units)
+        {
+            var name = Named(unit);
+            var place = name is null ? description : "element '" + name + "' of " + description;
+            var at = name is null ? (System.Array.Empty<int>(), type) : Find(type, name);
+            if (name is null && byElement)
+            {
+                unreadable.Add((unit, place, "it has no Element, but another unit there has one"));
+            }
+            else if (name is not null && symbols.IsSame(unit.AttributeClass))
+            {
+                unreadable.Add((unit, place, "Same takes no Element"));
+            }
+            else if (at is not var (path, element))
+            {
+                unreadable.Add((unit, description, Numbers.TupleIn(type) is null
+                    ? Written(type) + " has no tuple, so it takes no Element"
+                    : Written(type) + " has no element '" + name + "'"));
+            }
+            else if (name is not null && !Numbers.CanHold(element))
+            {
+                unreadable.Add((unit, place, Written(element) + " isn't a number"));
+            }
+            else if (read.Any(other => other.Path.Zip(path, (first, second) => first == second).All(same => same)))
+            {
+                // One is the other, or an element of it.
+                unreadable.Add((unit, place, "it already has a unit"));
+            }
+            else
+            {
+                read.Add((unit, path, place));
+            }
+        }
+
+        return (read, unreadable);
+    }
+
+    private static string Written(ITypeSymbol type) => "'" + type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) + "'";
+
+    /// <summary>
+    /// The element of this name in the tuples of a type: the index at each level of a name with dots, and its type.
+    /// Null if the type has no such element.
+    /// </summary>
+    private static (int[] Path, ITypeSymbol Type)? Find(ITypeSymbol type, string name)
     {
         var path = new List<int>();
         var current = type;
@@ -45,7 +99,7 @@ internal static class ElementUnits
             current = elements[index].Type;
         }
 
-        return path.ToArray();
+        return (path.ToArray(), current);
     }
 
     /// <summary>The group of the units at these paths.</summary>

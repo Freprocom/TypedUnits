@@ -18,16 +18,16 @@ internal sealed class MemberAnalysis
     private readonly MemberState _member;
     private readonly OperationValues _evaluation;
 
-    private readonly ExactRules _exact;
+    private readonly DeclarationRules _declarations;
 
     public MemberAnalysis(
         OperationBlockAnalysisContext context,
         UnitSymbols symbols,
         DeclaredUnits declared,
         Relabels relabels,
-        ExactRules exact)
+        DeclarationRules declarations)
     {
-        _exact = exact;
+        _declarations = declarations;
         _context = context;
         _checks = new UnitChecks(
             context.ReportDiagnostic, operation => _values.TryGetValue(operation, out var value) ? value : UnitValue.Plain);
@@ -76,7 +76,7 @@ internal sealed class MemberAnalysis
             };
             if (method is not null)
             {
-                foreach (var diagnostic in _exact.Signature(method, method))
+                foreach (var diagnostic in _declarations.Signature(method, method))
                 {
                     _context.ReportDiagnostic(diagnostic);
                 }

@@ -8,14 +8,15 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace TypedUnits.Analyzer;
 
 /// <summary>
-/// A declaration doesn't give an exact unit to a floating type. It is reported where the two first meet: an override
-/// or implementation of a member that is floating itself is left to that one.
+/// The units of a declaration can be read, and they don't give an exact unit to a floating type. The latter is
+/// reported where the two first meet: an override or implementation of a member that is floating itself is left to
+/// that one.
 /// </summary>
-internal sealed class ExactRules(UnitSymbols symbols, DeclaredUnits declared)
+internal sealed class DeclarationRules(UnitSymbols symbols, DeclaredUnits declared)
 {
     public static void Register(CompilationStartAnalysisContext start, UnitSymbols symbols, DeclaredUnits declared)
     {
-        var rules = new ExactRules(symbols, declared);
+        var rules = new DeclarationRules(symbols, declared);
         start.RegisterSymbolAction(rules.Field, SymbolKind.Field);
         start.RegisterSymbolAction(rules.Property, SymbolKind.Property);
         start.RegisterSymbolAction(rules.Method, SymbolKind.Method);
@@ -25,6 +26,7 @@ internal sealed class ExactRules(UnitSymbols symbols, DeclaredUnits declared)
     /// <summary>The parameters and the return value of a method, also of a local function or a lambda.</summary>
     public IEnumerable<Diagnostic> Signature(IMethodSymbol method, ISymbol named) =>
         method.Parameters.SelectMany(Parameter)
+            .Concat(Readable(method.GetReturnTypeAttributes(), method.ReturnType, "return value of '" + named.Name + "'"))
             .Concat(Check(
                 declared.OfReturn(method),
                 method.ReturnType,
@@ -32,7 +34,8 @@ internal sealed class ExactRules(UnitSymbols symbols, DeclaredUnits declared)
                 named,
                 "return value of '" + named.Name + "'"));
 
-    private IEnumerable<Diagnostic> Parameter(IParameterSymbol parameter) => Check(
+    private IEnumerable<Diagnostic> Parameter(IParameterSymbol parameter) =>
+        Readable(parameter.GetAttributes(), parameter.Type, "parameter '" + parameter.Name + "'").Concat(Check(
         declared.Of(parameter),
         parameter.Type,
         Originals(parameter.ContainingSymbol).Select(original => original switch
@@ -42,13 +45,21 @@ internal sealed class ExactRules(UnitSymbols symbols, DeclaredUnits declared)
             _ => null,
         }),
         parameter,
-        "parameter '" + parameter.Name + "'");
+        "parameter '" + parameter.Name + "'"));
+
+    private IEnumerable<Diagnostic> Readable(ImmutableArray<AttributeData> attributes, ITypeSymbol type, string description) =>
+        ElementUnits.Read(symbols, attributes, type, description).Unreadable.Select(unreadable => Diagnostic.Create(
+            Diagnostics.Unreadable,
+            unreadable.Unit.ApplicationSyntaxReference!.GetSyntax().GetLocation(),
+            unreadable.Place,
+            unreadable.Why));
 
     private void Field(SymbolAnalysisContext context)
     {
         var field = (IFieldSymbol)context.Symbol;
         if (!field.IsImplicitlyDeclared)
         {
+            Report(context, Readable(field.GetAttributes(), field.Type, "field '" + Qualified(field) + "'"));
             Report(context, Check(declared.Of(field), field.Type, [], field, "field '" + Qualified(field) + "'"));
         }
     }
@@ -57,6 +68,7 @@ internal sealed class ExactRules(UnitSymbols symbols, DeclaredUnits declared)
     {
         var property = (IPropertySymbol)context.Symbol;
         Report(context, property.Parameters.SelectMany(Parameter));
+        Report(context, Readable(property.GetAttributes(), property.Type, "property '" + Qualified(property) + "'"));
 
         // The property of a record's positional parameter is reported on the parameter.
         if (!property.DeclaringSyntaxReferences.Any(declaration => declaration.GetSyntax(context.CancellationToken) is ParameterSyntax))

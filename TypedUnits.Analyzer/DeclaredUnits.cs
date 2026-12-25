@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace TypedUnits.Analyzer;
 
@@ -13,6 +15,8 @@ internal sealed class DeclaredUnits
     private readonly Compilation _compilation;
     private readonly ConcurrentDictionary<ISymbol, UnitValue?> _symbolUnits = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<ISymbol, UnitValue?> _returnUnits = new(SymbolEqualityComparer.Default);
+
+    private readonly ConcurrentDictionary<(string Place, string Why), bool> _unreadable = new();
 
     public DeclaredUnits(UnitSymbols symbols, Compilation compilation)
     {
@@ -175,22 +179,39 @@ internal sealed class DeclaredUnits
 
     private UnitValue? FromAttributes(ISymbol symbol, ImmutableArray<AttributeData> attributes, ITypeSymbol type, string description)
     {
-        var units = attributes.Where(attribute => _symbols.IsUnit(attribute.AttributeClass)).ToArray();
-        var elements = new List<(int[] Path, UnitValue Value)>();
-        foreach (var attribute in units)
+        var (read, unreadable) = ElementUnits.Read(_symbols, attributes, type, description);
+        if (unreadable.Count > 0)
         {
-            if (ElementUnits.Named(attribute) is { } name && ElementUnits.Path(type, name) is { } path)
+            // It is reported, and fits everything from here on.
+            if (!IsInSource(symbol))
             {
-                elements.Add((path, Declaring(attribute, OriginOf(symbol, "element '" + name + "' of " + description))));
+                foreach (var (_, place, why) in unreadable)
+                {
+                    _unreadable.TryAdd((place + " of " + symbol.ContainingAssembly.Name, why), true);
+                }
             }
+
+            return UnitValue.Failed;
         }
 
-        if (elements.Count > 0)
+        if (read.Count == 0)
         {
-            return ElementUnits.Group(elements);
+            return null;
         }
 
-        return units.Length == 0 ? null : Declaring(units[0], OriginOf(symbol, description));
+        var units = read
+            .Select(unit => (unit.Path, Value: Declaring(unit.Unit, OriginOf(symbol, unit.Place))))
+            .ToArray();
+        return units[0].Path.Length == 0 ? units[0].Value : ElementUnits.Group(units);
+    }
+
+    /// <summary>What can't be read in the declarations of other assemblies that have been asked for.</summary>
+    public void ReportUnreadable(CompilationAnalysisContext context)
+    {
+        foreach (var (place, why) in _unreadable.Keys.OrderBy(key => key.Place, StringComparer.Ordinal).ThenBy(key => key.Why, StringComparer.Ordinal))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Diagnostics.UnreadableReference, Location.None, place, why));
+        }
     }
 
     private UnitValue Declaring(AttributeData attribute, Origin origin)
@@ -199,8 +220,11 @@ internal sealed class DeclaredUnits
         return _symbols.IsPlain(unit) ? UnitValue.DeclaredPlain(origin) : UnitValue.Known(_symbols.Expand(unit), origin).WithRange(_symbols.RangeOf(unit)).WithExact(_symbols.ExactClass(unit));
     }
 
+    private bool IsInSource(ISymbol symbol) =>
+        SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, _compilation.Assembly);
+
     private Origin OriginOf(ISymbol symbol, string description) =>
-        SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, _compilation.Assembly)
+        IsInSource(symbol)
             ? Origin.InSource(description, symbol.Locations.FirstOrDefault() ?? symbol.ContainingSymbol.Locations[0])
             : Origin.InAssembly(description, symbol.ContainingAssembly);
 

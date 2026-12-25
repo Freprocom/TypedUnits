@@ -103,7 +103,8 @@ internal sealed class RedeclarationRules(DeclaredUnits declared)
 
     private static void Compare(SymbolAnalysisContext context, ISymbol member, UnitValue? own, UnitValue? inherited)
     {
-        if (own is null || inherited is null)
+        // What can't be read is reported as that.
+        if (own is null || inherited is null || own.Kind == UnitKind.Failed || inherited.Kind == UnitKind.Failed)
         {
             return;
         }
