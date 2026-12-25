@@ -7,6 +7,18 @@ namespace TypedUnits.Analyzer;
 /// <summary>The declarations that a member overrides or implements.</summary>
 internal static class DeclarationBases
 {
+    /// <summary>Whether a symbol is in the <c>System</c> namespace or one inside it.</summary>
+    public static bool IsOfBaseLibrary(ISymbol symbol)
+    {
+        var outermost = symbol.ContainingNamespace;
+        while (outermost is { ContainingNamespace.IsGlobalNamespace: false })
+        {
+            outermost = outermost.ContainingNamespace;
+        }
+
+        return outermost is { Name: "System" };
+    }
+
     /// <summary>The member that this one overrides, if it overrides one.</summary>
     public static ISymbol? Overridden(ISymbol member) => member switch
     {

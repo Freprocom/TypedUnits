@@ -31,10 +31,12 @@ internal sealed class ReferenceRules(MemberState member)
         var field = reference.Field;
         var declared = member.Declared.Of(field);
 
-        // A constant declared Plain is a constant still.
-        return field.HasConstantValue && (declared is null || declared.IsDeclaredPlain)
-            ? UnitValue.Constant
-            : declared ?? OfObject(reference.Instance, field.OriginalDefinition.Type, field.Type, field.ContainingType);
+        // A constant that the user names is what it declares, as any field is. A member of an enum or a constant of the
+        // base library fits everything, as a literal does.
+        return declared
+            ?? (!field.HasConstantValue ? OfObject(reference.Instance, field.OriginalDefinition.Type, field.Type, field.ContainingType)
+                : field.ContainingType.TypeKind == TypeKind.Enum || DeclarationBases.IsOfBaseLibrary(field) ? UnitValue.Constant
+                : UnitValue.Plain);
     }
 
     /// <summary>A member of a generic object that is what the object was made for has the object's unit.</summary>
@@ -69,8 +71,7 @@ internal sealed class ReferenceRules(MemberState member)
     public UnitValue Parameter(IParameterReferenceOperation reference) =>
         member.Declared.Of(reference.Parameter) ?? member.Locals[reference.Parameter];
 
-    public UnitValue Local(ILocalReferenceOperation reference) =>
-        reference.Local.IsConst ? UnitValue.Constant : member.Locals[reference.Local];
+    public UnitValue Local(ILocalReferenceOperation reference) => member.Locals[reference.Local];
 
     public UnitValue ConditionalInstance(IConditionalAccessInstanceOperation instance) =>
         member.ValueOf(OperationTree.Ancestor<IConditionalAccessOperation>(instance)?.Operation);

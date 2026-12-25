@@ -67,7 +67,7 @@ public sealed class LocalTests
                 const double inside = 2;
                 var copy = inside + Local;
                 Take(1);
-                Take(Local * inside);
+                Take(Local * inside); // TU0002
                 Take(double.MaxValue);
                 Take(default);
                 Take(copy); // TU0002

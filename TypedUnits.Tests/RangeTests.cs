@@ -49,12 +49,12 @@ public sealed class RangeTests
             void M([Mcc<Weighted>] double score, bool flag)
             {
                 const double local = 3;
-                score = Sentinel; // TU0006
-                score = Two; // TU0006
+                score = Sentinel; // TU0002
+                score = Two; // TU0002
                 score = local; // TU0006
                 score = 0.5;
                 score = flag ? -2.0 : 0.5; // TU0006
-                score = flag ? Sentinel : score; // TU0006
+                score = flag ? Sentinel : score; // TU0002
                 score = flag switch { true => 2, _ => 0 }; // TU0006
                 score = flag switch { true => 2, _ => score }; // TU0006
                 Take(-1);

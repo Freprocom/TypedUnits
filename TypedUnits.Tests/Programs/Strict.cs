@@ -35,6 +35,6 @@ internal static class Program
     private static void Main()
     {
         Report(40, 10);
-        Console.WriteLine(Book.Value([new Fill(150m, 2m)]) + Book.MaxMargin);
+        Console.WriteLine(Book.Value([new Fill(150m, 2m)]) + Book.MaxMargin); // TU0002
     }
 }

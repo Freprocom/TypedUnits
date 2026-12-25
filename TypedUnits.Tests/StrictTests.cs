@@ -270,7 +270,7 @@ public sealed class StrictTests
                 length = given; // TU0002
                 length = m * share;
                 length = m + share; // TU0002
-                length = m + Half;
+                length = m + Half; // TU0002
                 Swap(ref m); // TU0001
                 Many(array); // TU0001
                 list.Add(m); // TU0001

@@ -338,7 +338,7 @@ internal sealed class GenericRules(MemberState member)
             .ToArray();
         bool Lost((Operand Source, bool ByName) source) => source.ByName && source.Source.Value.Kind == UnitKind.Plain;
         var held = sources.Where(source => !Lost(source)).Select(source => source.Source).ToArray();
-        var unit = IsOfBaseLibrary(call.Method) || CannotCompute(call.Method, type)
+        var unit = DeclarationBases.IsOfBaseLibrary(call.Method) || CannotCompute(call.Method, type)
             ? member.Checks.Choose(held)
             : member.Checks.Unify(held);
 
@@ -367,7 +367,7 @@ internal sealed class GenericRules(MemberState member)
     /// </summary>
     private static bool CannotCompute(IMethodSymbol method, ITypeParameterSymbol type)
     {
-        if (IsOfBaseLibrary(method))
+        if (DeclarationBases.IsOfBaseLibrary(method))
         {
             return false;
         }
@@ -400,22 +400,10 @@ internal sealed class GenericRules(MemberState member)
     }
 
     private static bool OnlyChooses(IMethodSymbol method) =>
-        IsOfBaseLibrary(method) && method.Name is "First" or "FirstOrDefault" or "Last" or "LastOrDefault" or "Single"
+        DeclarationBases.IsOfBaseLibrary(method) && method.Name is "First" or "FirstOrDefault" or "Last" or "LastOrDefault" or "Single"
             or "SingleOrDefault" or "ElementAt" or "ElementAtOrDefault" or "Min" or "Max" or "MinBy" or "MaxBy" or "Average"
             or "Aggregate" or "Find" or "FindLast" or "Peek" or "Pop" or "Dequeue" or "GetValueOrDefault" or "GetValue"
             or "Exchange" or "CompareExchange";
-
-    /// <summary>Whether a method is in the <c>System</c> namespace or one inside it.</summary>
-    private static bool IsOfBaseLibrary(IMethodSymbol method)
-    {
-        var outermost = method.ContainingNamespace;
-        while (outermost is { ContainingNamespace.IsGlobalNamespace: false })
-        {
-            outermost = outermost.ContainingNamespace;
-        }
-
-        return outermost is { Name: "System" };
-    }
 
     private IEnumerable<Operand> Sources(IArgumentOperation argument, ITypeParameterSymbol type)
     {

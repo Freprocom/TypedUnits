@@ -218,9 +218,10 @@ internal sealed class MemberAnalysis
             IListPatternOperation pattern => pattern.DeclaredSymbol as ILocalSymbol,
             _ => null,
         };
-        if (local is { IsConst: false })
+        // A constant local that is only ever given literals is one.
+        if (local is not null)
         {
-            _locals.Add(local, local.Type);
+            _locals.Add(local, local.Type, staysConstant: local.IsConst);
         }
     }
 }
