@@ -197,31 +197,9 @@ internal sealed class LocalUnits
             return true;
         }
 
-        // Each takes the unit of the first place in the source that asks for one.
-        var wanting = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain && local.MayTake).ToArray();
-        // One that was written from another waits for that one, so that it gets what the other takes.
-        var waiting = new HashSet<Local>(wanting);
-        var free = wanting.Where(local => !local.Value.Main.Sources.Any(source => source != local && waiting.Contains(source))).ToArray();
-        foreach (var local in free.Length > 0 ? free : wanting.OrderBy(local => local.WantedAt).Take(FirstOfACircle).ToArray())
+        if (Decide())
         {
-            var wanted = local.Wanted!;
-            local.Value = local.Value.WithMain(_ => wanted);
-        }
-
-        if (wanting.Length > 0)
-        {
-            return true;
-        }
-
-        // Arithmetic in one before any unit was asked of it leaves a plain number.
-        var computed = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain && local.IsComputed).ToArray();
-        foreach (var local in computed)
-        {
-            local.MakePlain();
-        }
-
-        if (computed.Length > 0)
-        {
+            Restart();
             return true;
         }
 
@@ -239,6 +217,51 @@ internal sealed class LocalUnits
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Settles what the locals that hold a number that was read are: each takes the unit of the first place in the
+    /// source that asks for one, or is a plain number where something is computed in it before that. Returns whether
+    /// one was settled.
+    /// </summary>
+    private bool Decide()
+    {
+        var open = _inSourceOrder.Where(local => local.Value.IsOpenNumber && !local.IsPlain).ToArray();
+        var wanting = open.Where(local => local.MayTake).ToArray();
+
+        // One that was written from another waits for that one, so that it gets what the other takes.
+        var waiting = new HashSet<Local>(wanting);
+        var free = wanting.Where(local => !local.Value.Main.Sources.Any(source => source != local && waiting.Contains(source))).ToArray();
+        foreach (var local in free.Length > 0 ? free : wanting.OrderBy(local => local.WantedAt).Take(FirstOfACircle).ToArray())
+        {
+            local.Take();
+        }
+
+        if (wanting.Length > 0)
+        {
+            return true;
+        }
+
+        // Arithmetic in one before any unit was asked of it leaves a plain number.
+        var computed = open.Where(local => local.IsComputed).ToArray();
+        foreach (var local in computed)
+        {
+            local.KeepPlain();
+        }
+
+        return computed.Length > 0;
+    }
+
+    /// <summary>
+    /// What was worked out from a local before it was settled doesn't hold any more, such as a product of its unit, so
+    /// all other locals are worked out again.
+    /// </summary>
+    private void Restart()
+    {
+        foreach (var local in _inSourceOrder)
+        {
+            local.Restart();
+        }
     }
 
     /// <summary>The local and all it is an alias of, directly or through others, each once.</summary>
@@ -366,6 +389,9 @@ internal sealed class LocalUnits
 
     internal sealed class Local(ITypeSymbol type, UnitValue value, bool staysConstant)
     {
+        private readonly UnitValue _start = value;
+        private UnitValue? _taken;
+        private bool _keptPlain;
         private int _seen;
         private bool _waiting;
         private bool _failed;
@@ -404,7 +430,26 @@ internal sealed class LocalUnits
         /// <summary>Whether a use asks for a unit, before anything is computed in it.</summary>
         public bool MayTake => Wanted is not null && (_computedAt is null || _wantedAt < _computedAt);
 
-        public void MakePlain() => _everPlain = true;
+        /// <summary>From here on it has the unit that was asked of it.</summary>
+        public void Take()
+        {
+            if (Wanted is { } wanted)
+            {
+                _taken = Value.WithMain(_ => wanted);
+            }
+        }
+
+        /// <summary>From here on it is a plain number.</summary>
+        public void KeepPlain() => _keptPlain = true;
+
+        /// <summary>Forgets everything but what it was settled to be.</summary>
+        public void Restart()
+        {
+            Value = _taken ?? _start;
+            Unranged = false;
+            _everPlain = _keptPlain;
+            _computedAt = null;
+        }
 
         public void Computed(int at) => _computedAt = _computedAt < at ? _computedAt : at;
 
@@ -431,7 +476,7 @@ internal sealed class LocalUnits
             }
             else if (value.Kind == UnitKind.Plain)
             {
-                MakePlain();
+                _everPlain = true;
             }
         }
 

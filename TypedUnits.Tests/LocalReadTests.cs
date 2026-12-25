@@ -416,6 +416,53 @@ public sealed class LocalReadTests
         """);
 
     [Fact]
+    public Task WhatIsComputedFromALocalSeesTheUnitItTakes() => Analysis.CheckAsync("""
+        sealed class Usd : Unit;
+        sealed class Share : Unit;
+
+        record Level([Per<Usd, Share>] decimal Price, [Share] decimal Size);
+
+        class C
+        {
+            [Usd] decimal fee;
+
+            void Right([Per<Usd, Share>] decimal price, string s)
+            {
+                var size = decimal.Parse(s);
+                var cost = price * size;
+                var level = new Level(price, size);
+                fee = cost;
+            }
+
+            void Wrong([Per<Usd, Share>] decimal price, string s)
+            {
+                var size = decimal.Parse(s);
+                var cost = price * size;
+                var level = new Level(price, size);
+                level = new Level(cost, 0); // TU0001
+            }
+
+            void BothRead(string s)
+            {
+                var price = decimal.Parse(s);
+                var size = decimal.Parse(s);
+                var cost = price * size;
+                var level = new Level(price, size);
+                fee = cost;
+            }
+
+            void BothReadWrong(string s)
+            {
+                var price = decimal.Parse(s);
+                var size = decimal.Parse(s);
+                var cost = price * size;
+                var level = new Level(price, size);
+                level = new Level(cost, 0); // TU0001
+            }
+        }
+        """);
+
+    [Fact]
     public Task LoopsSettle() => Analysis.CheckAsync("""
         sealed class Usd : Unit;
         sealed class Eur : Unit;
