@@ -135,8 +135,8 @@ internal sealed class UnitValue
     /// <summary>A declaration whose number has no unit yet: what is written to it gets none from it.</summary>
     public bool GivesNone { get; private set; }
 
-    /// <summary>This declaration's unit as one that gives none to a number without a unit yet.</summary>
-    public UnitValue GivingNone() => new(Kind, Unit, Origins) { Exact = Exact, GivesNone = true };
+    /// <summary>This declaration's unit, as one that gives none to a number without a unit yet where that is so.</summary>
+    public UnitValue Giving(bool none) => none == GivesNone ? this : new(Kind, Unit, Origins) { Exact = Exact, GivesNone = none };
 
     /// <summary>
     /// The value as a local keeps it: a number without a unit yet stays one as the local's own, the last type argument
