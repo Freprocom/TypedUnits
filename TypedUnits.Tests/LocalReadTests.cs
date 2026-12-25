@@ -287,7 +287,7 @@ public sealed class LocalReadTests
                 offset = offset * offset + 1; // TU0001
 
                 var early = decimal.Parse(s);
-                early = early + 1;
+                early = early * early;
                 fee = early; // TU0002
             }
         }
@@ -328,11 +328,11 @@ public sealed class LocalReadTests
             void Computed(string s, decimal factor)
             {
                 var added = decimal.Parse(s);
-                added += 1;
+                added += factor;
                 fee = added; // TU0002
 
                 var counted = int.Parse(s);
-                counted++;
+                counted *= counted;
                 cents = counted; // TU0002
 
                 var scaled = decimal.Parse(s);
@@ -349,11 +349,11 @@ public sealed class LocalReadTests
                 cents = shifted; // TU0002
 
                 var atomic = int.Parse(s);
-                Interlocked.Add(ref atomic, 1);
+                Interlocked.Add(ref atomic, (int)factor);
                 cents = atomic; // TU0002
 
                 var list = new[] { int.Parse(s) };
-                list[0] += 1;
+                list[0] %= 10;
                 cents = list[0]; // TU0002
             }
 
@@ -516,14 +516,14 @@ public sealed class LocalReadTests
 
             static void Take([Count<Row>] decimal row) { }
 
-            // The sum has the unit of what was added to it, and doesn't give its own to that.
+            // A sum and what was added to it have one unit, the first one asked of either.
             void SumAndOne(string s)
             {
                 var total = 0m;
                 var one = decimal.Parse(s);
                 total += one;
-                fee = total; // TU0001
-                tax = one;
+                fee = total;
+                tax = one; // TU0001
             }
 
             void Sum(string[] texts)
@@ -534,7 +534,8 @@ public sealed class LocalReadTests
                     total += decimal.Parse(text);
                 }
 
-                fee = total; // TU0002
+                fee = total;
+                tax = total; // TU0001
             }
 
             void SumOntoAUnit(string[] texts)

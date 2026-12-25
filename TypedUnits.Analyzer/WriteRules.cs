@@ -55,8 +55,10 @@ internal sealed class WriteRules(MemberState member)
         {
             case BinaryOperatorKind.Add:
             case BinaryOperatorKind.Subtract:
+                Offer(assignment.Target, value.Value.WithoutRange());
+                return member.Checks.Sum([target, value], assignment.Value);
             case BinaryOperatorKind.Remainder:
-                // A sum in which nothing has a unit is arithmetic on what was read, which gives a plain number.
+                // A remainder in which nothing has a unit is arithmetic on what was read, which gives a plain number.
                 var summed = !target.Value.IsKnown && !value.Value.IsKnown;
                 if (summed && (target.Value.IsOpen || value.Value.IsOpen))
                 {

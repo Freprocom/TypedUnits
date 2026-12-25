@@ -124,11 +124,10 @@ internal static class NumberRules
                 ? picked
                 : TypeParameters.ElementOf(invocation.TargetMethod.Parameters[0].Type);
             member.KeepExact(invocation, value, averaged, invocation.Type, invocation);
-        }
-
-        if (invocation.TargetMethod.Name is "Sum" or "Average")
-        {
-            value = value.Closed();
+            if (invocation.Type is { } into)
+            {
+                value = value.Through(into);
+            }
         }
 
         return invocation.TargetMethod.Name == "Sum" ? value.WithoutRange() : value;

@@ -53,16 +53,22 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
     public UnitValue Unify(IReadOnlyList<Operand> operands, IOperation? at = null) => Agree(operands, at, choosing: false);
 
     /// <summary>
+    /// The unit of a sum or a difference. Both sides have one unit, so of numbers without a unit yet and constants it is
+    /// a number without one yet too.
+    /// </summary>
+    public UnitValue Sum(IReadOnlyList<Operand> operands, IOperation? at = null) => Agree(operands, at, choosing: false, summing: true);
+
+    /// <summary>
     /// The unit of operands of which one is chosen, or that are compared. Unlike arithmetic this keeps their range,
     /// and holds the constants among them against it.
     /// </summary>
     public UnitValue Choose(IReadOnlyList<Operand> operands, IOperation? at = null) => Agree(operands, at, choosing: true);
 
-    private UnitValue Agree(IReadOnlyList<Operand> operands, IOperation? at, bool choosing)
+    private UnitValue Agree(IReadOnlyList<Operand> operands, IOperation? at, bool choosing, bool summing = false)
     {
         if (operands.Any(operand => operand.Value.IsLayered))
         {
-            var last = Agree(operands.Select(Main).ToArray(), at, choosing);
+            var last = Agree(operands.Select(Main).ToArray(), at, choosing, summing);
             return UnitValue.Layered(last, operands.SelectMany(operand => operand.Value.Beside.Keys).Distinct().ToImmutableSortedDictionary(
                 position => position,
                 position => Agree(
@@ -70,7 +76,8 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
                         ? [Beside(operand, position, beside)]
                         : Enumerable.Empty<Operand>()).ToArray(),
                     at,
-                    choosing)));
+                    choosing,
+                    summing)));
         }
 
         // A sum has the unit of its parts, so one part with a unit is enough, whatever the others turn out to be.
@@ -86,6 +93,15 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
                 return choosing ? groups.Aggregate((first, second) => first.Join(second)) : groups[0].WithoutRange();
             }
 
+            var open = operands.Where(operand => operand.Value.IsOpen).Select(operand => operand.Value).ToArray();
+
+            // A local may be given a sum of itself and a number without a unit yet before it is known to be one.
+            if (summing && open.Length > 0
+                && operands.All(operand => operand.Value.Kind is UnitKind.Open or UnitKind.Constant or UnitKind.Pending))
+            {
+                return open.Aggregate((first, second) => first.Join(second));
+            }
+
             if (operands.Any(operand => operand.Value.Kind == UnitKind.Pending))
             {
                 return UnitValue.Waiting(operands.Select(operand => operand.Value).ToArray());
@@ -96,12 +112,12 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
                 return UnitValue.Failed;
             }
 
-            // One of the values that were read is still one; a sum of them is a number without a unit.
-            var open = operands.Where(operand => operand.Value.IsOpen).Select(operand => operand.Value).ToArray();
+            // One of the values that were read is still one, and so is a sum or a difference of them; other arithmetic on
+            // them gives a number without a unit.
             var plain = operands.Where(operand => operand.Value.Kind == UnitKind.Plain).Select(operand => operand.Value).ToArray();
 
-            // A sum of numbers that were read is computed from them; a choice with a plain number of the user's is that.
-            if (!choosing && open.Length > 0)
+            // A choice or a sum with a plain number of the user's is a plain number.
+            if (!choosing && !summing && open.Length > 0)
             {
                 return UnitValue.Computed;
             }

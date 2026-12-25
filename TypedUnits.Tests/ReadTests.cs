@@ -207,8 +207,6 @@ public sealed class ReadTests
             {
                 fee = decimal.Parse(s) * decimal.Parse(s); // TU0002
                 fee = decimal.Parse(s) / decimal.Parse(s); // TU0002
-                fee = decimal.Parse(s) + decimal.Parse(s); // TU0002
-                fee = decimal.Parse(s) - 1; // TU0002
                 fee = decimal.Parse(s) % 10; // TU0002
                 fee = 100 / decimal.Parse(s); // TU0002
                 fee = int.Parse(s) << 2; // TU0002
@@ -217,9 +215,9 @@ public sealed class ReadTests
                 fee = Math.Floor(decimal.Parse(s)); // TU0002
                 fee = (decimal)Math.Sqrt(double.Parse(s)); // TU0002
                 fee = Math.Clamp(decimal.Parse(s), 0, 1); // TU0002
-                fee = texts.Select(decimal.Parse).Sum(); // TU0002
-                fee = texts.Select(text => decimal.Parse(text)).Average(); // TU0002
-                fee = texts.Sum(text => decimal.Parse(text)); // TU0002
+                fee = texts.Select(decimal.Parse).Sum();
+                fee = texts.Select(text => decimal.Parse(text)).Average();
+                fee = texts.Sum(text => decimal.Parse(text));
                 fee = texts.Select(decimal.Parse).Max();
             }
         }

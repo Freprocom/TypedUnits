@@ -420,7 +420,6 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
             if (invocation.TargetMethod.Name == "Add")
             {
                 member.DropRange(target.Value);
-                member.MarkPlain(target.Value);
             }
         }
 
@@ -431,7 +430,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
         // Add is a sum; the others put a value where another was.
         var operands = numbers.Select(argument => member.OperandOf(argument.Value)).ToArray();
-        return invocation.TargetMethod.Name == "Add" ? member.Checks.Unify(operands) : member.Checks.Choose(operands);
+        return invocation.TargetMethod.Name == "Add" ? member.Checks.Sum(operands) : member.Checks.Choose(operands);
     }
 
     private bool IsSameParameter(IParameterSymbol parameter) =>

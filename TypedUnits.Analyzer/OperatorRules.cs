@@ -33,6 +33,7 @@ internal sealed class OperatorRules(MemberState member)
                 return left.Closed().WithoutRange();
             case BinaryOperatorKind.Add:
             case BinaryOperatorKind.Subtract:
+                return member.Checks.Sum(Both(binary.LeftOperand, binary.RightOperand), binary.RightOperand);
             case BinaryOperatorKind.Remainder:
             case BinaryOperatorKind.And:
             case BinaryOperatorKind.Or:
@@ -86,12 +87,7 @@ internal sealed class OperatorRules(MemberState member)
     {
         member.DropRange(increment.Target);
         var value = Kept(increment.OperatorMethod, increment.Target);
-        if (value.IsOpen)
-        {
-            member.MarkPlain(increment.Target);
-        }
-
-        return increment.OperatorMethod is null ? value.Closed().WithoutRange() : value;
+        return increment.OperatorMethod is null ? value.WithoutRange() : value;
     }
 
     public UnitValue Conversion(IConversionOperation conversion)
