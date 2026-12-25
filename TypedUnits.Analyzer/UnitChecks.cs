@@ -29,7 +29,7 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
 }
 
 /// <summary>Says whether units fit each other, and reports the ones that don't once reporting is on.</summary>
-internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, UnitValue> valueOf)
+internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, UnitValue> valueOf, Func<UnitValue, Origin?> exactIn)
 {
     private readonly HashSet<(string Id, Location At, string Arguments)> _reported = [];
 
@@ -74,7 +74,10 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
         }
 
         // A sum has the unit of its parts, so one part with a unit is enough, whatever the others turn out to be.
-        var reference = operands.FirstOrDefault(operand => operand.Value.IsKnown);
+        // A number that was read as a floating one is held against the others, so that it is the one reported.
+        var reference = operands.Where(operand => operand.Value.IsKnown)
+            .OrderBy(operand => operand.Value.ReadAs is not null)
+            .FirstOrDefault();
         if (reference.Operation is null)
         {
             var groups = operands.Where(operand => operand.Value.Kind == UnitKind.Grouped).Select(operand => operand.Value).ToArray();
@@ -170,6 +173,10 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
         }
 
         Take(value.Value, target.Value, at);
+        if (!KeepRead(value, target, at))
+        {
+            return false;
+        }
 
         // A constant may be among the values that a number without a unit yet is chosen from.
         if (value.Value.Kind is UnitKind.Constant or UnitKind.Open && target.Value.Range is { } range)
@@ -197,12 +204,28 @@ internal sealed class UnitChecks(Action<Diagnostic> report, Func<IOperation, Uni
     {
         if (value.IsOpen && unit.IsKnown)
         {
-            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithExact(unit.Exact);
+            var taken = UnitValue.Known(unit.Unit, unit.Origins).WithExact(unit.Exact).WithReadAs(value.ReadAs);
             foreach (var source in value.Sources)
             {
                 source.Want(taken, at.Syntax.SpanStart);
             }
         }
+    }
+
+    /// <summary>
+    /// Reports a number that was read as a floating one and gets into an exact unit in a type that isn't floating: a
+    /// floating one is reported on its declaration. A local that took its unit from such a number isn't asked again.
+    /// </summary>
+    public bool KeepRead(Operand value, Operand target, IOperation at)
+    {
+        if (value.Value.ReadAs is { } floating && target.Value.ReadAs is null && exactIn(target.Value) is { } exact
+            && value.Operation.Type is { } type && Numbers.Floating(type) is null)
+        {
+            Inexact(new Operand(target.Value, value.Operation), floating, exact, at);
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>

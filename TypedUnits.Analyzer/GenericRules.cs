@@ -66,14 +66,9 @@ internal sealed class GenericRules(MemberState member)
     /// </summary>
     public UnitValue MethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
     {
-        if (ReadingCalls.Returns(method))
+        if (ReadingCalls.Returns(method) || member.Declared.ReturnsOpen(method))
         {
-            return UnitValue.Open;
-        }
-
-        if (member.Declared.ReturnsOpen(method))
-        {
-            return UnitValue.Open;
+            return UnitValue.Open.Through(method.ReturnType);
         }
 
         var declared = member.Declared.OfReturn(method);

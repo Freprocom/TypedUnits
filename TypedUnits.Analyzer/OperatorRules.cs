@@ -106,7 +106,13 @@ internal sealed class OperatorRules(MemberState member)
         var operand = member.ValueOf(conversion.Operand);
         var keeps = conversion.Type is not { } type || Numbers.CanHold(type)
             || operand.Kind is UnitKind.Pending or UnitKind.Failed;
-        return keeps ? TypeParameters.Seen(operand, conversion.Operand.Type, conversion.Type) : UnitValue.Plain;
+        if (!keeps)
+        {
+            return UnitValue.Plain;
+        }
+
+        var seen = TypeParameters.Seen(operand, conversion.Operand.Type, conversion.Type);
+        return conversion.Type is { } into ? seen.Through(into) : seen;
     }
 
     public UnitValue Alternatives(params IOperation[] alternatives) =>
@@ -120,5 +126,5 @@ internal sealed class OperatorRules(MemberState member)
         operands.Kind == UnitKind.Pending ? operands : UnitValue.Plain;
 
     private UnitValue DeclaredBy(IMethodSymbol operatorMethod) =>
-        ReadingCalls.Returns(operatorMethod) ? UnitValue.Open : member.Declared.OfReturn(operatorMethod) ?? UnitValue.Plain;
+        ReadingCalls.Returns(operatorMethod) ? UnitValue.Open.Through(operatorMethod.ReturnType) : member.Declared.OfReturn(operatorMethod) ?? UnitValue.Plain;
 }

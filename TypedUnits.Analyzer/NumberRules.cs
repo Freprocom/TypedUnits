@@ -60,7 +60,7 @@ internal static class NumberRules
         member.KeepExact(number, value, number.Type, invocation.Type, number);
 
         // Another type may round it out of its range.
-        return value.WithoutRange();
+        return value.WithoutRange().Through(invocation.Type!);
     }
 
     /// <summary>What a method of <c>Math</c> or of a number type makes of these numbers, or null for one not covered.</summary>

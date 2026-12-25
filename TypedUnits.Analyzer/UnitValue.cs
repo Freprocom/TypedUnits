@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using Microsoft.CodeAnalysis;
 
 namespace TypedUnits.Analyzer;
 
@@ -69,6 +70,9 @@ internal sealed class UnitValue
     /// <summary>The locals that a number without a unit yet comes from. They take the unit that it takes.</summary>
     public ImmutableArray<LocalUnits.Local> Sources { get; private set; } = ImmutableArray<LocalUnits.Local>.Empty;
 
+    /// <summary>The floating type that a number without a unit was read as, or has been since. It isn't exact.</summary>
+    public ITypeSymbol? ReadAs { get; private set; }
+
     /// <summary>The values the number can have, where its unit's range is still known to hold.</summary>
     public UnitRange? Range { get; private set; }
 
@@ -79,12 +83,12 @@ internal sealed class UnitValue
     public UnitValue WithRange(UnitRange? range) =>
         Under is { } under ? Rebuilt(under.WithRange(range), Beside)
         : !IsKnown || ReferenceEquals(range, Range) ? this
-        : new UnitValue(Kind, Unit, Origins) { Range = range, Exact = Exact };
+        : new UnitValue(Kind, Unit, Origins) { Range = range, Exact = Exact, ReadAs = ReadAs };
 
     public UnitValue WithExact(Origin? exact) =>
         Under is { } under ? Rebuilt(under.WithExact(exact), Beside)
         : !IsKnown || exact is null ? this
-        : new UnitValue(Kind, Unit, Origins) { Range = Range, Exact = exact };
+        : new UnitValue(Kind, Unit, Origins) { Range = Range, Exact = exact, ReadAs = ReadAs };
 
     /// <summary>What is left after arithmetic: the unit, but no range, in the elements of a group too.</summary>
     public UnitValue WithoutRange() =>
@@ -107,7 +111,7 @@ internal sealed class UnitValue
 
         if (IsOpen && other.IsOpen)
         {
-            return From(other.Sources);
+            return From(other.Sources).WithReadAs(other.ReadAs);
         }
 
         if (IsOpen && other.CarriesUnits)
@@ -147,8 +151,16 @@ internal sealed class UnitValue
     public UnitValue From(params IEnumerable<LocalUnits.Local> locals)
     {
         var added = locals.Except(Sources).ToImmutableArray();
-        return added.IsEmpty ? this : new UnitValue(Kind, Unit, Origins) { Sources = Sources.AddRange(added) };
+        return added.IsEmpty ? this : new UnitValue(Kind, Unit, Origins) { Sources = Sources.AddRange(added), ReadAs = ReadAs };
     }
+
+    /// <summary>The same number where it has a unit or may take one, also one that was read as this floating type.</summary>
+    public UnitValue WithReadAs(ITypeSymbol? floating) =>
+        floating is null || ReadAs is not null || !(IsOpen || IsKnown) ? this
+        : new UnitValue(Kind, Unit, Origins) { Sources = Sources, Range = Range, Exact = Exact, ReadAs = floating };
+
+    /// <summary>The number as this type has it. One without a unit yet isn't exact once it is in a floating type.</summary>
+    public UnitValue Through(ITypeSymbol type) => IsOpen ? WithReadAs(Numbers.Floating(type)) : this;
 
     /// <summary>A group with these elements, or this one where none of them is another.</summary>
     private UnitValue Changed(IEnumerable<(string Name, UnitValue Value)> parts)
@@ -198,6 +210,7 @@ internal sealed class UnitValue
         return new UnitValue(main.Kind, main.Unit, main.Origins)
         {
             Sources = main.Sources,
+            ReadAs = main.ReadAs,
             Range = main.Range,
             Exact = main.Exact,
             Parts = main.Parts,
@@ -333,7 +346,12 @@ internal sealed class UnitValue
         }
 
         var product = Known(Unit.Multiply(other.Unit, power), FactorOrigins.Concat(other.FactorOrigins).Distinct().ToImmutableArray());
-        return !product.IsKnown && (IsOpen || IsFromOpen || other.IsOpen || other.IsFromOpen) ? Computed : product;
+        if (!product.IsKnown)
+        {
+            return IsOpen || IsFromOpen || other.IsOpen || other.IsFromOpen ? Computed : product;
+        }
+
+        return product.WithReadAs(other.Kind == UnitKind.Constant ? ReadAs : null);
     }
 
     /// <summary>A factor declared <c>Plain</c> isn't where the unit of a product comes from.</summary>

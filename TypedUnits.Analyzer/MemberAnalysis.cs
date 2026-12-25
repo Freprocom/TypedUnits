@@ -30,7 +30,9 @@ internal sealed class MemberAnalysis
         _declarations = declarations;
         _context = context;
         _checks = new UnitChecks(
-            context.ReportDiagnostic, operation => _values.TryGetValue(operation, out var value) ? value : UnitValue.Plain);
+            context.ReportDiagnostic,
+            operation => _values.TryGetValue(operation, out var value) ? value : UnitValue.Plain,
+            symbols.ExactIn);
         _member = new MemberState(symbols, declared, _values, _locals, _checks, context.OwningSymbol, relabels, context.CancellationToken);
         _evaluation = new OperationValues(_member);
     }

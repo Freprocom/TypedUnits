@@ -24,7 +24,8 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         if (parameter.ContainingSymbol is IMethodSymbol reading
             && (ReadingCalls.Writes(reading, parameter) || member.Declared.WritesOpen(reading, parameter)))
         {
-            WriteBack(argument, new Operand(UnitValue.Open, argument, "parameter '" + parameter.Name + "'"));
+            var read = UnitValue.Open.Through(parameter.Type);
+            WriteBack(argument, new Operand(read, argument, "parameter '" + parameter.Name + "'"));
             return value;
         }
 
@@ -124,7 +125,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
         if (ReadingCalls.Returns(method))
         {
-            return UnitValue.Open;
+            return UnitValue.Open.Through(method.ReturnType);
         }
 
         // What is read through a parameter is given there, not by a type parameter.
@@ -147,7 +148,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
         var declared = member.Declared.OfReturn(method);
         member.KeepExactUse(
             declared, method.OriginalDefinition.ReturnType, method.ReturnType, "return value of '" + method.Name + "'", invocation);
-        return member.Declared.ReturnsOpen(method) ? UnitValue.Open : declared ?? generic ?? UnitValue.Plain;
+        return member.Declared.ReturnsOpen(method) ? UnitValue.Open.Through(method.ReturnType) : declared ?? generic ?? UnitValue.Plain;
     }
 
     /// <summary>
@@ -218,7 +219,7 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
     /// <summary>A lambda's value is what it returns.</summary>
     public UnitValue Lambda(IAnonymousFunctionOperation lambda) =>
         !Numbers.CanHold(lambda.Symbol.ReturnType) ? UnitValue.Plain
-        : member.Declared.ReturnsOpen(lambda.Symbol) ? UnitValue.Open
+        : member.Declared.ReturnsOpen(lambda.Symbol) ? UnitValue.Open.Through(lambda.Symbol.ReturnType)
         : member.Declared.OfReturn(lambda.Symbol) ?? member.Checks.Choose(member.ReturnsOf(lambda));
 
     public UnitValue Delegate(IDelegateCreationOperation creation)
@@ -320,6 +321,10 @@ internal sealed class CallRules(MemberState member, GenericRules generics)
 
         // As says the unit of a number that was read, and the local it is in has it from here too.
         UnitChecks.Take(receiver.Value, given, invocation);
+        if (!member.Checks.KeepRead(receiver, new Operand(given.WithExact(member.Symbols.ExactClass(unit)), invocation), invocation))
+        {
+            return UnitValue.Failed;
+        }
 
         // A constant that is given a unit must be in its range.
         if (receiver.Value.Kind == UnitKind.Constant && !member.Checks.Require(receiver, new Operand(given, invocation), invocation))

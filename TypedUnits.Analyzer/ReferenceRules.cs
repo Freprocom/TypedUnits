@@ -67,7 +67,7 @@ internal sealed class ReferenceRules(MemberState member)
             declared, property.OriginalDefinition.Type, property.Type, "property '" + Qualified(property) + "'", reference);
         if (member.Declared.ReadsOpen(property) && !IsWritten(reference))
         {
-            return UnitValue.Open;
+            return UnitValue.Open.Through(property.Type);
         }
 
         return declared ?? OfObject(reference.Instance, property.OriginalDefinition.Type, property.Type, property.ContainingType);
