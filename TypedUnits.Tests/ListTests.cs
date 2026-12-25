@@ -350,6 +350,20 @@ public sealed class ListTests
         """);
 
     [Fact]
+    public Task ParamsOfACollection() => CheckAsync("""
+        class C
+        {
+            static void Many([Size] decimal size, [Price] params List<decimal> prices) { }
+
+            void M(string a, string b)
+            {
+                Many(Read.Value(a), Read.Value(b), Read.Value(b)); // TU0011
+                Many(Read.Value(a).As<Size>(), Read.Value(b), Read.Value(b));
+            }
+        }
+        """);
+
+    [Fact]
     public Task PlacesOfOneUnit() => CheckAsync("""
         sealed class Cost : Per<Price, Size>;
 
