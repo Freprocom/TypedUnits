@@ -219,6 +219,24 @@ public sealed class ListTests
                 size = pair.Item2;
             }
 
+            void Elements(string a, string b)
+            {
+                var pair = (0m, 0m);
+                price = pair.Item1;
+                size = pair.Item2;
+                (pair.Item1, pair.Item2) = (Read.Value(a), Read.Value(b));
+            }
+
+            void Parameters(string a, string b)
+            {
+                Action<decimal, decimal> take = (first, second) =>
+                {
+                    price = first;
+                    size = second;
+                    (first, second) = (Read.Value(a), Read.Value(b));
+                };
+            }
+
             void Deconstructed(string a, string b)
             {
                 var pair = (Read.Value(a), Read.Value(b));
