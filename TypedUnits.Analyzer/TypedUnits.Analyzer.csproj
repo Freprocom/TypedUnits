@@ -4,6 +4,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IsRoslynComponent>true</IsRoslynComponent>
+    <IsPackable>false</IsPackable>
+    <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))=/_/</PathMap>
     <!-- RS2008 asks for release-tracking files, which this repository does not keep. -->
     <NoWarn>$(NoWarn);RS2008</NoWarn>
   </PropertyGroup>
