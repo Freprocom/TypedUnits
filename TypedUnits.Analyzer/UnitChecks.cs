@@ -19,6 +19,12 @@ internal readonly struct Operand(UnitValue value, IOperation operation, string? 
     /// <summary>How a message writes this side: source text in quotes, unless a name is given.</summary>
     public string Name => name ?? Quoted(Operation);
 
+    /// <summary>
+    /// The same side with another value. It doesn't write the name, so that a sum doesn't write the text of all its
+    /// parts at every one of them.
+    /// </summary>
+    public Operand With(UnitValue other) => new(other, Operation, name);
+
     /// <summary>A function stands for the numbers it gives.</summary>
     public static string Quoted(IOperation operation) =>
         (operation.Type?.TypeKind == TypeKind.Delegate ? "the result of '" : "'") + UnitChecks.TextOf(operation) + "'";
@@ -146,7 +152,7 @@ internal sealed class UnitChecks(
             ? operands.Where(operand => operand.Value.IsKnown)
                 .Aggregate(reference.Value, (joined, operand) => joined.Join(operand.Value))
             : reference.Value.WithoutRange();
-        var target = new Operand(shared, reference.Operation, reference.Name);
+        var target = reference.With(shared);
         var result = shared;
         foreach (var operand in operands)
         {
@@ -432,7 +438,7 @@ internal sealed class UnitChecks(
         return fits;
     }
 
-    private static Operand Main(Operand whole) => new(whole.Value.Main, whole.Operation, whole.Name);
+    private static Operand Main(Operand whole) => whole.With(whole.Value.Main);
 
     /// <summary>What is beside an operand's value at this position, as an operand of its own.</summary>
     private static Operand Beside(Operand whole, int position, UnitValue value) => new(

@@ -37,6 +37,25 @@ public sealed class GrowthTests
         Assert.True(large < 2 * Times * small, $"{small} bytes, then {large} bytes for {Times} times the arguments");
     }
 
+    [Fact]
+    public async Task ASumOfManyTermsAllocatesAsTheSourceGrows()
+    {
+        await SumAllocatedAsync(Locals);
+        var small = await SumAllocatedAsync(Locals);
+        var large = await SumAllocatedAsync(Times * Locals);
+
+        Assert.True(large < 2 * Times * small, $"{small} bytes, then {large} bytes for {Times} times the terms");
+    }
+
+    private static async Task<long> SumAllocatedAsync(int terms)
+    {
+        var source = "class C\n{\n    double M([Metre] double m) => " + string.Join(" + ", Enumerable.Repeat("m", terms)) + ";\n}\n";
+
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        await Analysis.MeasureAsync(source);
+        return GC.GetTotalAllocatedBytes(precise: true) - before;
+    }
+
     /// <summary>One list whose numbers go to two units, each from a local of its own.</summary>
     private static async Task<long> ListAllocatedAsync(int arguments)
     {
