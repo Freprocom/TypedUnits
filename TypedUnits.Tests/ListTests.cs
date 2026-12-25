@@ -591,6 +591,22 @@ public sealed class ListTests
         """);
 
     [Fact]
+    public Task AConvertedTupleLiteralIsPartOfTheListOfItsCall() => CheckAsync("""
+        class C
+        {
+            static void Take(
+                [Price(Element = "Item1")] [Price(Element = "Item2")] (decimal, decimal)? prices,
+                [Size] decimal size) { }
+
+            void M(string a, string b)
+            {
+                Take((Read.Value(a), Read.Value(a)), Read.Value(b)); // TU0011
+                Take((Read.Value(a), Read.Value(a)), Read.Value(b).As<Size>());
+            }
+        }
+        """);
+
+    [Fact]
     public async Task ThreeUnits()
     {
         const string source = """
