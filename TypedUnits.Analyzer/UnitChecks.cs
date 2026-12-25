@@ -96,8 +96,8 @@ internal sealed class UnitChecks(
 
             var open = operands.Where(operand => operand.Value.IsOpen).Select(operand => operand.Value).ToArray();
 
-            // A local may be given a sum of itself and a number without a unit yet before it is known to be one.
-            if (summing && open.Length > 0
+            // A local may be given a sum or a choice of itself and a number without a unit yet before it is known to be one.
+            if ((summing || choosing) && open.Length > 0
                 && operands.All(operand => operand.Value.Kind is UnitKind.Open or UnitKind.Constant or UnitKind.Pending))
             {
                 return open.Aggregate((first, second) => first.Join(second));

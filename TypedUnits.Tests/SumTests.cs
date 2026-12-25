@@ -118,6 +118,79 @@ public sealed class SumTests
         """);
 
     [Fact]
+    public Task RunningChoicesStayOpen() => CheckAsync("""
+        class C
+        {
+            [Gram] decimal held;
+            [Litre] decimal litres;
+
+            void Loops(string[] rows, bool flag)
+            {
+                var max = 0m;
+                foreach (var row in rows)
+                {
+                    max = Math.Max(max, Read.Value(row));
+                }
+
+                held = max;
+                litres = max; // TU0001
+
+                var min = 0m;
+                foreach (var row in rows)
+                {
+                    min = Math.Min(Read.Value(row), min);
+                }
+
+                held = min;
+
+                var pick = 0m;
+                var other = 0m;
+                var coalesced = 0m;
+                var switched = 0m;
+                decimal? maybe = null;
+                foreach (var row in rows)
+                {
+                    pick = flag ? Read.Value(row) : pick;
+                    other = flag ? other : Read.Value(row);
+                    maybe = maybe ?? Read.Value(row);
+                    coalesced = maybe ?? coalesced;
+                    switched = flag switch { true => Read.Value(row), _ => switched };
+                }
+
+                held = pick;
+                held = other;
+                held = maybe.Value;
+                held = coalesced;
+                held = switched;
+                litres = pick; // TU0001
+            }
+
+            void WithANumberOfItsOwn(string[] rows, decimal own)
+            {
+                var max = own;
+                foreach (var row in rows)
+                {
+                    max = Math.Max(max, Read.Value(row));
+                }
+
+                held = max; // TU0002
+            }
+
+            void WithAUnit(string[] rows)
+            {
+                var max = 0m;
+                foreach (var row in rows)
+                {
+                    max = Math.Max(max, litres);
+                    max = Math.Max(max, Read.Value(row));
+                }
+
+                held = max; // TU0001
+            }
+        }
+        """);
+
+    [Fact]
     public Task EveryLocalInASumTakesTheUnit() => CheckAsync("""
         class C
         {
